@@ -1,0 +1,32 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ExploreClient from '../components/ExploreClient.astro';
+import { getSortedStories, getTopTags, getUniqueRegions, toSearchDocument } from '../lib/stories';
+
+const stories = await getSortedStories();
+const documents = stories.map(toSearchDocument);
+const regions = getUniqueRegions(stories);
+const topTags = getTopTags(stories, 16);
+---
+
+<BaseLayout
+  title="Explore & Search"
+  description="Search and filter verified positive news, science, technology, humanitarian, climate, and infrastructure milestones from India by topic, state, timeframe, or tag."
+>
+  <section class="border-b border-rule bg-paper-alt/70">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+      <p class="text-xs font-semibold uppercase tracking-[0.14em] text-teal mb-2">Interactive Archive</p>
+      <h1 class="font-editorial text-3xl sm:text-4xl font-semibold text-ink mb-2">
+        Explore & Search Verified Progress
+      </h1>
+      <p class="text-sm sm:text-base text-ink-muted max-w-2xl">
+        Instant full-text search across every story, impact summary, state, and primary source.
+        Every filter updates the page URL automatically so you can bookmark or share any view.
+      </p>
+    </div>
+  </section>
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+    <ExploreClient documents={documents} regions={regions} topTags={topTags} />
+  </div>
+</BaseLayout>

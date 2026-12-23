@@ -1,0 +1,41 @@
+{
+  "description": "Curated non-partisan RSS/Atom sources for India Forward candidate intake. All items require human review before moving from curation/drafts/ to src/content/stories/.",
+  "feeds": [
+    {
+      "id": "the-better-india",
+      "name": "The Better India",
+      "url": "https://thebetterindia.com/feed/",
+      "defaultCategory": "humanitarian",
+      "enabled": true
+    },
+    {
+      "id": "mongabay-india",
+      "name": "Mongabay-India",
+      "url": "https://india.mongabay.com/feed/",
+      "defaultCategory": "climate",
+      "enabled": true
+    },
+    {
+      "id": "indiabioscience",
+      "name": "IndiaBioscience",
+      "url": "https://indiabioscience.org/feeds/news.rss",
+      "defaultCategory": "science-space",
+      "enabled": true
+    },
+    {
+      "id": "down-to-earth",
+      "name": "Down To Earth — Science & Environment",
+      "url": "https://www.downtoearth.org.in/rss/environment",
+      "defaultCategory": "climate",
+      "enabled": true
+    },
+    {
+      "id": "nasa-earth",
+      "name": "NASA Science News",
+      "url": "https://science.nasa.gov/feed/",
+      "defaultCategory": "science-space",
+      "indiaKeywordRequired": true,
+      "enabled": true
+    }
+  ]
+}

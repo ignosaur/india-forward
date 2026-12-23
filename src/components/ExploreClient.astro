@@ -1,0 +1,608 @@
+---
+import { CATEGORY_LIST, CATEGORIES } from '../lib/categories';
+import type { SearchDocument } from '../lib/stories';
+
+interface Props {
+  documents: SearchDocument[];
+  regions: string[];
+  topTags: Array<{ tag: string; count: number }>;
+}
+
+const { documents, regions, topTags } = Astro.props;
+
+const categoryStyles = Object.fromEntries(
+  Object.entries(CATEGORIES).map(([id, meta]) => [
+    id,
+    {
+      label: meta.label,
+      shortLabel: meta.shortLabel,
+      badgeClass: meta.badgeClass,
+      dotClass: meta.dotClass,
+      borderClass: meta.borderClass,
+    },
+  ]),
+);
+---
+
+<section id="explore-root" class="space-y-6">
+  <!-- Search & Filter Control Panel -->
+  <div class="bg-surface border border-rule rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+    <!-- Search Input + Share Button Row -->
+    <div class="flex flex-col md:flex-row gap-3">
+      <div class="relative flex-1">
+        <label for="explore-search-input" class="sr-only">Search India Forward stories</label>
+        <svg class="w-4 h-4 text-ink-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          id="explore-search-input"
+          type="search"
+          placeholder="Search by keyword, breakthrough, institution, state, or tag (press / to focus)..."
+          autocomplete="off"
+          class="w-full pl-10 pr-10 py-2.5 text-sm bg-paper border border-rule rounded-xl text-ink placeholder:text-ink-subtle focus:outline-none focus:bg-surface focus:border-teal focus:ring-2 focus:ring-teal/15 transition-all"
+        />
+        <kbd class="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-mono text-ink-subtle bg-paper-alt border border-rule rounded absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+          /
+        </kbd>
+      </div>
+
+      <button
+        id="copy-share-url-btn"
+        type="button"
+        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl border border-rule bg-paper hover:bg-paper-alt text-ink transition-colors cursor-pointer shrink-0"
+      >
+        <svg class="w-4 h-4 text-teal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        </svg>
+        <span id="copy-share-url-label">Copy View Link</span>
+      </button>
+    </div>
+
+    <!-- Category Pills -->
+    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by topic category">
+      <button
+        type="button"
+        data-category-pill=""
+        class="category-pill px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer bg-teal text-white border-teal"
+      >
+        All Pillars ({documents.length})
+      </button>
+      {CATEGORY_LIST.map((cat) => {
+        const count = documents.filter((d) => d.category === cat.id).length;
+        return (
+          <button
+            type="button"
+            data-category-pill={cat.id}
+            class="category-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-rule bg-paper text-ink-muted hover:border-rule-strong hover:text-ink transition-all cursor-pointer"
+          >
+            <span class:list={['w-1.5 h-1.5 rounded-full', cat.dotClass]} />
+            {cat.shortLabel} ({count})
+          </button>
+        );
+      })}
+    </div>
+
+    <!-- Secondary Facets: Region, Timeframe, Sort -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-rule/80">
+      <div>
+        <label for="region-filter" class="block text-[11px] font-semibold uppercase tracking-wider text-ink-subtle mb-1">
+          State / Region
+        </label>
+        <select
+          id="region-filter"
+          class="w-full px-3 py-2 text-sm bg-paper border border-rule rounded-lg text-ink focus:outline-none focus:border-teal"
+        >
+          <option value="">All of India</option>
+          {regions.map((region) => (
+            <option value={region}>{region}</option>
+          ))}
+        </select>
+      </div>
+
+      <div>
+        <label for="timeframe-filter" class="block text-[11px] font-semibold uppercase tracking-wider text-ink-subtle mb-1">
+          Timeframe
+        </label>
+        <select
+          id="timeframe-filter"
+          class="w-full px-3 py-2 text-sm bg-paper border border-rule rounded-lg text-ink focus:outline-none focus:border-teal"
+        >
+          <option value="all">All Time</option>
+          <option value="30d">Last 30 Days</option>
+          <option value="90d">Last 90 Days</option>
+          <option value="2026">Year 2026</option>
+          <option value="2025">Year 2025</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="sort-filter" class="block text-[11px] font-semibold uppercase tracking-wider text-ink-subtle mb-1">
+          Sort Order
+        </label>
+        <select
+          id="sort-filter"
+          class="w-full px-3 py-2 text-sm bg-paper border border-rule rounded-lg text-ink focus:outline-none focus:border-teal"
+        >
+          <option value="newest">Newest First</option>
+          <option value="featured">Featured First</option>
+          <option value="oldest">Oldest First</option>
+          <option value="az">Title (A–Z)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Popular Tags Strip -->
+    <div class="pt-2 border-t border-rule/80">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle mr-1">Popular Tags:</span>
+        {topTags.map(({ tag }) => (
+          <button
+            type="button"
+            data-tag-pill={tag}
+            class="tag-pill px-2.5 py-0.5 rounded-md text-xs font-mono border border-rule bg-paper text-ink-muted hover:border-teal hover:text-teal transition-colors cursor-pointer"
+          >
+            #{tag}
+          </button>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <!-- Results Summary & Active Filter Chips -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <p id="results-summary" class="text-sm text-ink-muted font-medium" aria-live="polite">
+      Showing {documents.length} verified dispatches
+    </p>
+    <div id="active-filters-bar" class="hidden flex-wrap items-center gap-2">
+      <div id="active-filter-chips" class="flex flex-wrap items-center gap-1.5"></div>
+      <button
+        id="clear-all-filters-btn"
+        type="button"
+        class="text-xs font-semibold text-saffron hover:underline cursor-pointer"
+      >
+        Clear all
+      </button>
+    </div>
+  </div>
+
+  <!-- Results Grid -->
+  <div id="explore-results-grid" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <!-- Hydrated instantly on load from embedded index -->
+  </div>
+
+  <!-- Empty State -->
+  <div id="explore-empty-state" class="hidden bg-surface border border-rule rounded-2xl p-10 text-center space-y-3">
+    <p class="font-editorial text-2xl font-semibold text-ink">No matching dispatches found</p>
+    <p class="text-sm text-ink-muted max-w-md mx-auto">
+      Try broadening your search terms, switching timeframe to "All Time", or clearing one of the active filters.
+    </p>
+    <button
+      id="empty-reset-btn"
+      type="button"
+      class="inline-flex items-center px-4 py-2 rounded-full bg-teal text-white text-sm font-semibold hover:bg-teal-dark transition-colors cursor-pointer"
+    >
+      Reset all filters
+    </button>
+  </div>
+</section>
+
+<script id="india-forward-index" type="application/json" set:html={JSON.stringify(documents)} />
+<script id="india-forward-categories" type="application/json" set:html={JSON.stringify(categoryStyles)} />
+
+<script is:inline>
+  (() => {
+    const indexEl = document.getElementById('india-forward-index');
+    const catsEl = document.getElementById('india-forward-categories');
+    if (!indexEl || !catsEl) return;
+
+    const docs = JSON.parse(indexEl.textContent || '[]');
+    const categoryMeta = JSON.parse(catsEl.textContent || '{}');
+
+    const searchInput = document.getElementById('explore-search-input');
+    const regionSelect = document.getElementById('region-filter');
+    const timeframeSelect = document.getElementById('timeframe-filter');
+    const sortSelect = document.getElementById('sort-filter');
+    const resultsGrid = document.getElementById('explore-results-grid');
+    const emptyState = document.getElementById('explore-empty-state');
+    const resultsSummary = document.getElementById('results-summary');
+    const activeFiltersBar = document.getElementById('active-filters-bar');
+    const activeFilterChips = document.getElementById('active-filter-chips');
+    const clearAllBtn = document.getElementById('clear-all-filters-btn');
+    const emptyResetBtn = document.getElementById('empty-reset-btn');
+    const copyBtn = document.getElementById('copy-share-url-btn');
+    const copyLabel = document.getElementById('copy-share-url-label');
+    const categoryButtons = Array.from(document.querySelectorAll('[data-category-pill]'));
+    const tagButtons = Array.from(document.querySelectorAll('[data-tag-pill]'));
+
+    // Determine reference "today" based on latest date in archive or real clock, whichever is later
+    const latestPublishedMs = docs.reduce((max, d) => {
+      const t = Date.parse(d.publishedAt);
+      return Number.isFinite(t) && t > max ? t : max;
+    }, Date.now());
+    const referenceNowMs = Math.max(Date.now(), latestPublishedMs);
+
+    const state = {
+      q: '',
+      category: '',
+      region: '',
+      timeframe: 'all',
+      tag: '',
+      sort: 'newest',
+    };
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function readStateFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      state.q = (params.get('q') || '').trim();
+      state.category = params.get('category') || '';
+      state.region = params.get('region') || '';
+      state.timeframe = params.get('timeframe') || 'all';
+      state.tag = params.get('tag') || '';
+      state.sort = params.get('sort') || 'newest';
+    }
+
+    function syncUrlFromState() {
+      const params = new URLSearchParams();
+      if (state.q) params.set('q', state.q);
+      if (state.category) params.set('category', state.category);
+      if (state.region) params.set('region', state.region);
+      if (state.timeframe && state.timeframe !== 'all') params.set('timeframe', state.timeframe);
+      if (state.tag) params.set('tag', state.tag);
+      if (state.sort && state.sort !== 'newest') params.set('sort', state.sort);
+
+      const query = params.toString();
+      const nextUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+    }
+
+    function syncControlsFromState() {
+      if (searchInput) searchInput.value = state.q;
+      if (regionSelect) regionSelect.value = state.region;
+      if (timeframeSelect) timeframeSelect.value = state.timeframe;
+      if (sortSelect) sortSelect.value = state.sort;
+
+      categoryButtons.forEach((btn) => {
+        const val = btn.getAttribute('data-category-pill') || '';
+        const isActive = val === state.category;
+        btn.classList.toggle('bg-teal', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('border-teal', isActive);
+        btn.classList.toggle('bg-paper', !isActive);
+        btn.classList.toggle('text-ink-muted', !isActive);
+        btn.classList.toggle('border-rule', !isActive);
+      });
+
+      tagButtons.forEach((btn) => {
+        const val = btn.getAttribute('data-tag-pill') || '';
+        const isActive = val.toLowerCase() === state.tag.toLowerCase();
+        btn.classList.toggle('bg-teal-soft', isActive);
+        btn.classList.toggle('border-teal', isActive);
+        btn.classList.toggle('text-teal', isActive);
+        btn.classList.toggle('font-semibold', isActive);
+        btn.classList.toggle('bg-paper', !isActive);
+        btn.classList.toggle('border-rule', !isActive);
+        btn.classList.toggle('text-ink-muted', !isActive);
+      });
+    }
+
+    function matchesTimeframe(doc, timeframe) {
+      if (!timeframe || timeframe === 'all') return true;
+      if (timeframe === '2026' || timeframe === '2025') {
+        return String(doc.year) === timeframe;
+      }
+      const docMs = Date.parse(doc.publishedAt);
+      if (!Number.isFinite(docMs)) return true;
+      const diffDays = (referenceNowMs - docMs) / (1000 * 60 * 60 * 24);
+      if (timeframe === '30d') return diffDays <= 31;
+      if (timeframe === '90d') return diffDays <= 92;
+      return true;
+    }
+
+    function scoreSearch(doc, tokens) {
+      if (tokens.length === 0) return 1;
+      const titleLower = doc.title.toLowerCase();
+      const summaryLower = doc.summary.toLowerCase();
+      const whyLower = doc.whyItMatters.toLowerCase();
+      const tagsLower = doc.tags.join(' ').toLowerCase();
+      const regionLower = doc.region.toLowerCase();
+      const catLower = `${doc.categoryLabel} ${doc.categoryShortLabel}`.toLowerCase();
+      const sourcesLower = doc.sourcePublishers.join(' ').toLowerCase();
+      const bodyLower = doc.bodyText.toLowerCase();
+
+      let score = 0;
+      for (const token of tokens) {
+        let tokenScore = 0;
+        if (titleLower.includes(token)) tokenScore += 10;
+        if (tagsLower.includes(token)) tokenScore += 7;
+        if (regionLower.includes(token)) tokenScore += 6;
+        if (catLower.includes(token)) tokenScore += 5;
+        if (summaryLower.includes(token)) tokenScore += 4;
+        if (whyLower.includes(token)) tokenScore += 3;
+        if (sourcesLower.includes(token)) tokenScore += 2;
+        if (bodyLower.includes(token)) tokenScore += 1;
+        if (tokenScore === 0) return 0; // Require all terms to match
+        score += tokenScore;
+      }
+      return score;
+    }
+
+    function renderActiveChips() {
+      const chips = [];
+      if (state.q) chips.push({ key: 'q', label: `Search: "${state.q}"` });
+      if (state.category) {
+        const label = categoryMeta[state.category]?.shortLabel || state.category;
+        chips.push({ key: 'category', label: `Topic: ${label}` });
+      }
+      if (state.region) chips.push({ key: 'region', label: `Region: ${state.region}` });
+      if (state.timeframe && state.timeframe !== 'all') {
+        const tfMap = { '30d': 'Last 30 Days', '90d': 'Last 90 Days', '2026': '2026', '2025': '2025' };
+        chips.push({ key: 'timeframe', label: `Time: ${tfMap[state.timeframe] || state.timeframe}` });
+      }
+      if (state.tag) chips.push({ key: 'tag', label: `#${state.tag}` });
+
+      if (chips.length === 0) {
+        activeFiltersBar.classList.add('hidden');
+        activeFiltersBar.classList.remove('flex');
+        activeFilterChips.innerHTML = '';
+        return;
+      }
+
+      activeFiltersBar.classList.remove('hidden');
+      activeFiltersBar.classList.add('flex');
+      activeFilterChips.innerHTML = chips
+        .map(
+          (chip) => `
+          <button
+            type="button"
+            data-remove-chip="${escapeHtml(chip.key)}"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-teal-soft text-teal border border-[#B2E2D8] hover:bg-[#D5EFE9] cursor-pointer"
+          >
+            <span>${escapeHtml(chip.label)}</span>
+            <span aria-hidden="true">×</span>
+          </button>
+        `,
+        )
+        .join('');
+
+      activeFilterChips.querySelectorAll('[data-remove-chip]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-remove-chip');
+          if (key === 'timeframe') state.timeframe = 'all';
+          else if (key && key in state) state[key] = '';
+          update();
+        });
+      });
+    }
+
+    function renderCard(doc) {
+      const cat = categoryMeta[doc.category] || {
+        shortLabel: doc.categoryShortLabel,
+        badgeClass: 'bg-paper-alt text-ink border-rule',
+        dotClass: 'bg-teal',
+        borderClass: 'border-t-teal',
+      };
+
+      const tagsHtml = doc.tags
+        .slice(0, 4)
+        .map(
+          (tag) => `
+            <button
+              type="button"
+              data-inline-tag="${escapeHtml(tag)}"
+              class="text-[11px] font-mono text-ink-subtle hover:text-teal transition-colors cursor-pointer"
+            >#${escapeHtml(tag)}</button>
+          `,
+        )
+        .join('');
+
+      return `
+        <article class="group bg-surface border border-rule border-t-[3px] ${escapeHtml(cat.borderClass)} rounded-2xl p-5 sm:p-6 transition-all duration-200 hover:border-rule-strong hover:shadow-md flex flex-col justify-between">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <a href="/category/${escapeHtml(doc.category)}/" class="inline-flex items-center gap-1.5 rounded-full border text-[11px] px-2.5 py-0.5 font-semibold tracking-wide ${escapeHtml(cat.badgeClass)}">
+                <span class="w-1.5 h-1.5 rounded-full ${escapeHtml(cat.dotClass)}"></span>
+                ${escapeHtml(cat.shortLabel)}
+              </a>
+              <div class="flex items-center gap-2 text-xs text-ink-subtle font-mono">
+                <span>${escapeHtml(doc.region)}</span>
+                <span aria-hidden="true">·</span>
+                <time datetime="${escapeHtml(doc.publishedAt)}">${escapeHtml(doc.publishedDisplay)}</time>
+              </div>
+            </div>
+
+            <h2 class="font-editorial text-xl font-semibold text-ink group-hover:text-teal transition-colors leading-snug mb-2.5">
+              <a href="${escapeHtml(doc.url)}">${escapeHtml(doc.title)}</a>
+            </h2>
+
+            <p class="text-sm text-ink-muted leading-relaxed mb-4">
+              ${escapeHtml(doc.summary)}
+            </p>
+
+            <div class="flex flex-wrap items-center gap-2 mb-4">
+              ${tagsHtml}
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-rule/80 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-mono text-xs font-medium px-2.5 py-1 rounded-md bg-paper-alt text-ink border border-rule shrink-0">
+                ${escapeHtml(doc.impactMetric)}
+              </span>
+              <span class="text-xs text-ink-subtle truncate" title="${escapeHtml(doc.impactLabel)}">
+                ${escapeHtml(doc.impactLabel)}
+              </span>
+            </div>
+
+            <a href="${escapeHtml(doc.url)}" class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:text-teal-dark shrink-0">
+              Read (${doc.readingMinutes}m)
+              <span aria-hidden="true">→</span>
+            </a>
+          </div>
+        </article>
+      `;
+    }
+
+    function update() {
+      syncControlsFromState();
+      syncUrlFromState();
+      renderActiveChips();
+
+      const tokens = state.q
+        .toLowerCase()
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      const scored = [];
+      for (const doc of docs) {
+        if (state.category && doc.category !== state.category) continue;
+        if (state.region && doc.region !== state.region) continue;
+        if (!matchesTimeframe(doc, state.timeframe)) continue;
+        if (state.tag && !doc.tags.some((t) => t.toLowerCase() === state.tag.toLowerCase())) continue;
+
+        const relevance = scoreSearch(doc, tokens);
+        if (relevance <= 0) continue;
+        scored.push({ doc, relevance });
+      }
+
+      scored.sort((a, b) => {
+        if (tokens.length > 0 && b.relevance !== a.relevance) {
+          return b.relevance - a.relevance;
+        }
+        if (state.sort === 'featured') {
+          if (a.doc.featured !== b.doc.featured) return a.doc.featured ? -1 : 1;
+          return Date.parse(b.doc.publishedAt) - Date.parse(a.doc.publishedAt);
+        }
+        if (state.sort === 'oldest') {
+          return Date.parse(a.doc.publishedAt) - Date.parse(b.doc.publishedAt);
+        }
+        if (state.sort === 'az') {
+          return a.doc.title.localeCompare(b.doc.title);
+        }
+        return Date.parse(b.doc.publishedAt) - Date.parse(a.doc.publishedAt);
+      });
+
+      const count = scored.length;
+      resultsSummary.textContent =
+        count === 1
+          ? 'Showing 1 verified dispatch'
+          : `Showing ${count} verified dispatches${count !== docs.length ? ` (out of ${docs.length})` : ''}`;
+
+      if (count === 0) {
+        resultsGrid.innerHTML = '';
+        resultsGrid.classList.add('hidden');
+        emptyState.classList.remove('hidden');
+      } else {
+        emptyState.classList.add('hidden');
+        resultsGrid.classList.remove('hidden');
+        resultsGrid.innerHTML = scored.map(({ doc }) => renderCard(doc)).join('');
+        resultsGrid.querySelectorAll('[data-inline-tag]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const clickedTag = btn.getAttribute('data-inline-tag') || '';
+            state.tag = state.tag.toLowerCase() === clickedTag.toLowerCase() ? '' : clickedTag;
+            update();
+          });
+        });
+      }
+    }
+
+    function resetAll() {
+      state.q = '';
+      state.category = '';
+      state.region = '';
+      state.timeframe = 'all';
+      state.tag = '';
+      state.sort = 'newest';
+      update();
+    }
+
+    // Event bindings
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        state.q = e.target.value.trim();
+        update();
+      });
+    }
+
+    categoryButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.category = btn.getAttribute('data-category-pill') || '';
+        update();
+      });
+    });
+
+    tagButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const clickedTag = btn.getAttribute('data-tag-pill') || '';
+        state.tag = state.tag.toLowerCase() === clickedTag.toLowerCase() ? '' : clickedTag;
+        update();
+      });
+    });
+
+    if (regionSelect) {
+      regionSelect.addEventListener('change', (e) => {
+        state.region = e.target.value;
+        update();
+      });
+    }
+
+    if (timeframeSelect) {
+      timeframeSelect.addEventListener('change', (e) => {
+        state.timeframe = e.target.value;
+        update();
+      });
+    }
+
+    if (sortSelect) {
+      sortSelect.addEventListener('change', (e) => {
+        state.sort = e.target.value;
+        update();
+      });
+    }
+
+    if (clearAllBtn) clearAllBtn.addEventListener('click', resetAll);
+    if (emptyResetBtn) emptyResetBtn.addEventListener('click', resetAll);
+
+    if (copyBtn && copyLabel) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          copyLabel.textContent = 'Link Copied!';
+          setTimeout(() => {
+            copyLabel.textContent = 'Copy View Link';
+          }, 1800);
+        } catch {
+          copyLabel.textContent = 'URL Ready in Bar';
+          setTimeout(() => {
+            copyLabel.textContent = 'Copy View Link';
+          }, 1800);
+        }
+      });
+    }
+
+    // Keyboard shortcut: "/" to focus search
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '/' && document.activeElement !== searchInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) {
+        e.preventDefault();
+        searchInput?.focus();
+      } else if (e.key === 'Escape' && document.activeElement === searchInput && state.q) {
+        state.q = '';
+        update();
+      }
+    });
+
+    // Hydrate from URL on initial load
+    readStateFromUrl();
+    update();
+  })();
+</script>

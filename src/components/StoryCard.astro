@@ -1,0 +1,97 @@
+---
+import type { StoryEntry } from '../lib/stories';
+import { getCategoryMeta } from '../lib/categories';
+import { estimateReadingMinutes, formatDisplayDate, stripMarkdown } from '../lib/format';
+import CategoryBadge from './CategoryBadge.astro';
+
+interface Props {
+  story: StoryEntry;
+  variant?: 'default' | 'featured';
+}
+
+const { story, variant = 'default' } = Astro.props;
+const cat = getCategoryMeta(story.data.category);
+const readingMinutes = estimateReadingMinutes(stripMarkdown(story.body ?? ''));
+const storyUrl = `/stories/${story.id}/`;
+---
+
+<article
+  class:list={[
+    'group bg-surface border border-rule border-t-[3px] rounded-2xl transition-all duration-200 hover:border-rule-strong hover:shadow-md flex flex-col justify-between',
+    cat.borderClass,
+    variant === 'featured' ? 'p-6 sm:p-8' : 'p-5 sm:p-6',
+  ]}
+>
+  <div>
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <CategoryBadge categoryId={story.data.category} href={`/category/${story.data.category}/`} />
+      <div class="flex items-center gap-2 text-xs text-ink-subtle font-mono">
+        <span>{story.data.region}</span>
+        <span aria-hidden="true">·</span>
+        <time datetime={story.data.publishedAt.toISOString()}>{formatDisplayDate(story.data.publishedAt)}</time>
+      </div>
+    </div>
+
+    <h3
+      class:list={[
+        'font-editorial font-semibold text-ink group-hover:text-teal transition-colors leading-snug',
+        variant === 'featured' ? 'text-2xl sm:text-3xl mb-3' : 'text-xl mb-2.5',
+      ]}
+    >
+      <a href={storyUrl} class="focus:outline-none">
+        {story.data.title}
+      </a>
+    </h3>
+
+    <p class:list={['text-ink-muted leading-relaxed', variant === 'featured' ? 'text-base mb-5' : 'text-sm mb-4 line-clamp-3']}>
+      {story.data.summary}
+    </p>
+
+    {variant === 'featured' && (
+      <div class="space-y-4 mb-6">
+        <div class="bg-teal-soft/65 border border-[#C6E6DF] rounded-xl p-4 sm:p-5">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-teal mb-1.5">Why It Matters</p>
+          <p class="text-sm sm:text-[15px] text-[#173A35] leading-relaxed">{story.data.whyItMatters}</p>
+        </div>
+
+        <div class="bg-paper/80 border border-rule rounded-xl p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            {story.data.tags.map((tag) => (
+              <a
+                href={`/explore/?tag=${encodeURIComponent(tag)}`}
+                class="px-2.5 py-0.5 rounded-md text-xs font-mono bg-surface border border-rule text-ink-muted hover:border-teal hover:text-teal transition-colors"
+              >
+                #{tag}
+              </a>
+            ))}
+          </div>
+          <p class="text-xs text-ink-subtle leading-relaxed">
+            <span class="font-semibold text-ink-muted">Verified sources ({story.data.sources.length}):</span>{' '}
+            {story.data.sources.map((s) => s.publisher).join(' · ')}
+          </p>
+        </div>
+      </div>
+    )}
+  </div>
+
+  <div class="pt-4 border-t border-rule/80 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span class="font-mono text-xs font-medium px-2.5 py-1 rounded-md bg-paper-alt text-ink border border-rule shrink-0">
+        {story.data.impactMetric}
+      </span>
+      <span class="text-xs text-ink-subtle truncate" title={story.data.impactLabel}>
+        {story.data.impactLabel}
+      </span>
+    </div>
+
+    <a
+      href={storyUrl}
+      class="inline-flex items-center gap-1 text-xs font-semibold text-teal group-hover:text-teal-dark shrink-0"
+    >
+      Read ({readingMinutes}m)
+      <svg class="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd" />
+      </svg>
+    </a>
+  </div>
+</article>

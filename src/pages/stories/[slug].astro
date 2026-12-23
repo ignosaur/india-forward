@@ -1,0 +1,209 @@
+---
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import CategoryBadge from '../../components/CategoryBadge.astro';
+import StoryCard from '../../components/StoryCard.astro';
+import { getCategoryMeta } from '../../lib/categories';
+import { estimateReadingMinutes, formatDisplayDate, stripMarkdown } from '../../lib/format';
+import { getSortedStories } from '../../lib/stories';
+
+export async function getStaticPaths() {
+  const stories = await getSortedStories();
+  return stories.map((story) => ({
+    params: { slug: story.id },
+    props: { story },
+  }));
+}
+
+const { story } = Astro.props;
+const { Content } = await render(story);
+const cat = getCategoryMeta(story.data.category);
+const readingMinutes = estimateReadingMinutes(stripMarkdown(story.body ?? ''));
+
+const allStories = await getSortedStories();
+const related = allStories
+  .filter((other) => other.id !== story.id)
+  .sort((a, b) => {
+    const aSameCat = a.data.category === story.data.category ? 2 : 0;
+    const bSameCat = b.data.category === story.data.category ? 2 : 0;
+    const aSameRegion = a.data.region === story.data.region ? 1 : 0;
+    const bSameRegion = b.data.region === story.data.region ? 1 : 0;
+    return bSameCat + bSameRegion - (aSameCat + aSameRegion);
+  })
+  .slice(0, 3);
+---
+
+<BaseLayout
+  title={story.data.title}
+  description={story.data.summary}
+  ogType="article"
+>
+  <article class="max-w-4xl mx-auto px-4 sm:px-6 pt-10 pb-8">
+    <!-- Breadcrumb -->
+    <nav aria-label="Breadcrumb" class="text-xs text-ink-subtle flex flex-wrap items-center gap-2 mb-6">
+      <a href="/" class="hover:text-teal">Home</a>
+      <span>/</span>
+      <a href={`/category/${story.data.category}/`} class="hover:text-teal">{cat.label}</a>
+      <span>/</span>
+      <span class="text-ink-muted truncate max-w-[260px]">{story.data.title}</span>
+    </nav>
+
+    <!-- Header Metadata -->
+    <header class="space-y-5 pb-8 border-b border-rule">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <CategoryBadge categoryId={story.data.category} href={`/category/${story.data.category}/`} size="md" />
+          <a
+            href={`/explore/?region=${encodeURIComponent(story.data.region)}`}
+            class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-paper-alt border border-rule text-xs font-mono text-ink-muted hover:border-teal hover:text-teal transition-colors"
+          >
+            {story.data.region}
+          </a>
+        </div>
+
+        <div class="flex items-center gap-3 text-xs font-mono text-ink-subtle">
+          <time datetime={story.data.publishedAt.toISOString()}>{formatDisplayDate(story.data.publishedAt)}</time>
+          <span aria-hidden="true">·</span>
+          <span>{readingMinutes} min read</span>
+          <button
+            id="story-copy-link"
+            type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-rule bg-surface text-ink-muted hover:text-teal hover:border-teal transition-colors cursor-pointer font-sans font-semibold"
+          >
+            <span id="story-copy-link-label">Share</span>
+          </button>
+        </div>
+      </div>
+
+      <h1 class="font-editorial text-3xl sm:text-5xl font-semibold text-ink leading-[1.14]">
+        {story.data.title}
+      </h1>
+
+      <p class="text-lg sm:text-xl text-ink-muted leading-relaxed">
+        {story.data.summary}
+      </p>
+
+      <!-- Impact Highlight & Why It Matters -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 pt-2">
+        <div class="md:col-span-4 bg-surface border border-rule rounded-2xl p-5 flex flex-col justify-center">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle mb-1">Key Milestone</p>
+          <p class="font-mono text-2xl font-medium text-teal leading-tight">{story.data.impactMetric}</p>
+          <p class="text-xs text-ink-muted mt-1.5 leading-snug">{story.data.impactLabel}</p>
+        </div>
+
+        <div class="md:col-span-8 bg-teal-soft/75 border border-[#BFE4DC] rounded-2xl p-5">
+          <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-teal mb-1.5 flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-saffron" />
+            Why It Matters
+          </p>
+          <p class="text-sm sm:text-[15px] text-[#143732] leading-relaxed">
+            {story.data.whyItMatters}
+          </p>
+        </div>
+      </div>
+
+      {story.data.politicsExceptionReason && (
+        <div class="bg-saffron-soft border border-[#F0CFAF] rounded-xl px-4 py-3 text-xs text-[#7C3E10]">
+          <strong class="font-semibold">Editorial Exception Note:</strong> {story.data.politicsExceptionReason}
+        </div>
+      )}
+    </header>
+
+    <!-- Story Body -->
+    <div class="editorial-prose py-8">
+      <Content />
+    </div>
+
+    <!-- Tags -->
+    <div class="flex flex-wrap items-center gap-2 pt-6 pb-8 border-t border-rule">
+      <span class="text-xs font-semibold uppercase tracking-wider text-ink-subtle mr-1">Tags:</span>
+      {story.data.tags.map((tag) => (
+        <a
+          href={`/explore/?tag=${encodeURIComponent(tag)}`}
+          class="px-3 py-1 rounded-full text-xs font-mono bg-paper-alt border border-rule text-ink-muted hover:border-teal hover:text-teal transition-colors"
+        >
+          #{tag}
+        </a>
+      ))}
+    </div>
+
+    <!-- Verified Sources -->
+    <section class="bg-surface border border-rule rounded-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-teal">Verification</p>
+          <h2 class="font-editorial text-xl font-semibold text-ink">Primary & Reputable Sources</h2>
+        </div>
+        <span class="font-mono text-xs text-ink-subtle">{story.data.sources.length} cited</span>
+      </div>
+
+      <ul class="divide-y divide-rule/80">
+        {story.data.sources.map((src) => (
+          <li class="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <a
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-sm font-semibold text-ink hover:text-teal transition-colors"
+              >
+                {src.title} ↗
+              </a>
+              <p class="text-xs text-ink-subtle">{src.publisher}</p>
+            </div>
+            <a
+              href={src.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-xs font-mono text-teal hover:underline shrink-0"
+            >
+              Read source
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </article>
+
+  <!-- Related Dispatches -->
+  {related.length > 0 && (
+    <section class="max-w-6xl mx-auto px-4 sm:px-6 pt-10 border-t border-rule mt-6">
+      <div class="flex items-end justify-between gap-4 mb-6">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-[0.14em] text-teal mb-1">Keep Reading</p>
+          <h2 class="font-editorial text-2xl sm:text-3xl font-semibold text-ink">More Verified Progress</h2>
+        </div>
+        <a href="/explore/" class="text-sm font-semibold text-teal hover:text-teal-dark">
+          Explore full archive →
+        </a>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {related.map((item) => (
+          <StoryCard story={item} />
+        ))}
+      </div>
+    </section>
+  )}
+
+  <script is:inline>
+    const copyStoryBtn = document.getElementById('story-copy-link');
+    const copyStoryLabel = document.getElementById('story-copy-link-label');
+    if (copyStoryBtn && copyStoryLabel) {
+      copyStoryBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          copyStoryLabel.textContent = 'Copied!';
+          setTimeout(() => {
+            copyStoryLabel.textContent = 'Share';
+          }, 1800);
+        } catch {
+          copyStoryLabel.textContent = 'Link Ready';
+          setTimeout(() => {
+            copyStoryLabel.textContent = 'Share';
+          }, 1800);
+        }
+      });
+    }
+  </script>
+</BaseLayout>

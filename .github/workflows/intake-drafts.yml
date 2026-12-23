@@ -1,0 +1,59 @@
+name: Weekly Candidate Story Intake
+
+on:
+  schedule:
+    # Runs every Monday at 03:30 UTC (09:00 IST)
+    - cron: '30 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Maximum candidate drafts to create'
+        required: false
+        default: '5'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run RSS & AI intake into curation/drafts/
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          LIMIT="${{ github.event.inputs.limit || '5' }}"
+          node scripts/ingest-feeds.mjs --limit="$LIMIT"
+
+      - name: Open Pull Request if new drafts were generated
+        run: |
+          if [ -z "$(git status --porcelain curation/drafts/)" ]; then
+            echo "No new candidate drafts generated."
+            exit 0
+          fi
+
+          BRANCH="intake/drafts-$(date +%Y-%m-%d-%H%M)"
+          git config user.name "india-forward-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add curation/drafts/
+          git commit -m "chore(intake): add candidate story drafts for human review"
+          git push origin "$BRANCH"
+
+          gh pr create \
+            --title "Candidate Dispatches for Review ($(date +%Y-%m-%d))" \
+            --body "Automated weekly intake generated candidate drafts in \`curation/drafts/\` after applying India Forward's non-political filter. Review, fact-check, and promote approved stories with \`npm run promote -- curation/drafts/<file>.md\`." \
+            --base main \
+            --head "$BRANCH"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-paper: #FAF8F4;
+  --color-paper-alt: #F3EFE7;
+  --color-surface: #FFFFFF;
+  --color-ink: #171A1F;
+  --color-ink-muted: #525965;
+  --color-ink-subtle: #6D7480;
+  --color-rule: #E4DFD4;
+  --color-rule-strong: #CFC7B8;
+  --color-teal: #0F5C52;
+  --color-teal-dark: #0A433C;
+  --color-teal-soft: #E5F3F0;
+  --color-saffron: #C86419;
+  --color-saffron-soft: #FDF1E7;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    min-height: 100vh;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-serif);
+    letter-spacing: -0.015em;
+  }
+
+  ::selection {
+    background-color: #D7EFEA;
+    color: #0A433C;
+  }
+}
+
+/* Editorial article prose styling */
+.editorial-prose {
+  font-size: 1.075rem;
+  line-height: 1.8;
+  color: #242933;
+}
+
+.editorial-prose p {
+  margin-bottom: 1.35rem;
+}
+
+.editorial-prose h2 {
+  font-family: var(--font-serif);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-ink);
+  margin-top: 2.25rem;
+  margin-bottom: 0.9rem;
+}
+
+.editorial-prose h3 {
+  font-family: var(--font-serif);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-ink);
+  margin-top: 1.75rem;
+  margin-bottom: 0.7rem;
+}
+
+.editorial-prose ul,
+.editorial-prose ol {
+  margin-bottom: 1.35rem;
+  padding-left: 1.4rem;
+}
+
+.editorial-prose ul {
+  list-style-type: disc;
+}
+
+.editorial-prose ol {
+  list-style-type: decimal;
+}
+
+.editorial-prose li {
+  margin-bottom: 0.45rem;
+}
+
+.editorial-prose strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.editorial-prose blockquote {
+  border-left: 3px solid var(--color-teal);
+  padding: 0.25rem 0 0.25rem 1.25rem;
+  margin: 1.75rem 0;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 1.15rem;
+  color: #2D3748;
+}
+
+.editorial-prose a {
+  color: var(--color-teal);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.editorial-prose a:hover {
+  color: var(--color-teal-dark);
+}

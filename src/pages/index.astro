@@ -1,0 +1,205 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import StoryCard from '../components/StoryCard.astro';
+import { CATEGORY_LIST } from '../lib/categories';
+import { getSortedStories, getUniqueRegions } from '../lib/stories';
+
+const stories = await getSortedStories();
+const regions = getUniqueRegions(stories);
+const totalSources = stories.reduce((sum, s) => sum + s.data.sources.length, 0);
+
+const featuredStories = stories.filter((s) => s.data.featured);
+const leadStory = featuredStories[0] ?? stories[0];
+const secondaryFeatured = featuredStories.slice(1, 3);
+const featuredIds = new Set([leadStory?.id, ...secondaryFeatured.map((s) => s.id)].filter(Boolean));
+const latestStories = stories.filter((s) => !featuredIds.has(s.id)).slice(0, 6);
+---
+
+<BaseLayout title="India Forward">
+  <!-- Editorial Hero -->
+  <section class="border-b border-rule bg-gradient-to-b from-paper-alt/80 to-paper">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+      <div class="max-w-3xl space-y-5">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-soft border border-[#BFE4DC] text-teal text-xs font-semibold tracking-wide">
+          <span class="w-2 h-2 rounded-full bg-saffron" />
+          Curated Progress · Non-Political by Design
+        </div>
+
+        <h1 class="font-editorial text-4xl sm:text-5xl lg:text-[3.35rem] font-semibold text-ink leading-[1.12]">
+          The quiet breakthroughs moving India forward.
+        </h1>
+
+        <p class="text-base sm:text-lg text-ink-muted leading-relaxed max-w-2xl">
+          Beneath the daily cycle of outrage and partisan noise, researchers, engineers, health workers,
+          and local communities across India are building remarkable things. We track verifiable progress
+          in science, technology, humanitarian impact, ecology, and civic life—with primary sources on every story.
+        </p>
+
+        <!-- Hero Search + Explore CTA -->
+        <form action="/explore/" method="get" class="pt-2 flex flex-col sm:flex-row gap-3 max-w-2xl">
+          <div class="relative flex-1">
+            <label for="hero-search" class="sr-only">Search positive news from India</label>
+            <svg class="w-4 h-4 text-ink-subtle absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              id="hero-search"
+              name="q"
+              type="search"
+              placeholder="Search ISRO, solar, cancer therapy, railways, Odisha..."
+              class="w-full pl-11 pr-4 py-3 text-sm bg-surface border border-rule-strong rounded-full text-ink placeholder:text-ink-subtle shadow-xs focus:outline-none focus:border-teal focus:ring-2 focus:ring-teal/15"
+            />
+          </div>
+          <button
+            type="submit"
+            class="px-6 py-3 rounded-full bg-teal hover:bg-teal-dark text-white text-sm font-semibold transition-colors shadow-xs cursor-pointer shrink-0"
+          >
+            Search Archive
+          </button>
+        </form>
+      </div>
+
+      <!-- Archive Pulse Stats -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-10 pt-8 border-t border-rule">
+        <div>
+          <p class="font-mono text-2xl font-medium text-ink">{stories.length}</p>
+          <p class="text-xs text-ink-subtle mt-0.5">Verified Dispatches</p>
+        </div>
+        <div>
+          <p class="font-mono text-2xl font-medium text-ink">{CATEGORY_LIST.length}</p>
+          <p class="text-xs text-ink-subtle mt-0.5">Progress Pillars</p>
+        </div>
+        <div>
+          <p class="font-mono text-2xl font-medium text-ink">{regions.length}</p>
+          <p class="text-xs text-ink-subtle mt-0.5">States & Pan-India</p>
+        </div>
+        <div>
+          <p class="font-mono text-2xl font-medium text-ink">{totalSources}</p>
+          <p class="text-xs text-ink-subtle mt-0.5">Primary Citations</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Featured Dispatches -->
+  {leadStory && (
+    <section class="max-w-6xl mx-auto px-4 sm:px-6 pt-12">
+      <div class="flex items-end justify-between gap-4 mb-6">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-[0.14em] text-teal mb-1">Featured Signal</p>
+          <h2 class="font-editorial text-2xl sm:text-3xl font-semibold text-ink">Landmark Advancements</h2>
+        </div>
+        <a href="/explore/?sort=featured" class="text-sm font-semibold text-teal hover:text-teal-dark">
+          View all featured →
+        </a>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 flex">
+          <StoryCard story={leadStory} variant="featured" />
+        </div>
+        <div class="lg:col-span-5 flex flex-col gap-6">
+          {secondaryFeatured.map((story) => (
+            <StoryCard story={story} />
+          ))}
+        </div>
+      </div>
+    </section>
+  )}
+
+  <!-- Coverage Pillars -->
+  <section class="max-w-6xl mx-auto px-4 sm:px-6 pt-14">
+    <div class="flex items-end justify-between gap-4 mb-6">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-teal mb-1">Browse by Pillar</p>
+        <h2 class="font-editorial text-2xl sm:text-3xl font-semibold text-ink">Six Lenses on Indian Progress</h2>
+      </div>
+      <a href="/explore/" class="text-sm font-semibold text-teal hover:text-teal-dark">
+        Open full filter view →
+      </a>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {CATEGORY_LIST.map((cat) => {
+        const count = stories.filter((s) => s.data.category === cat.id).length;
+        return (
+          <a
+            href={`/category/${cat.id}/`}
+            class:list={[
+              'group bg-surface border border-rule border-t-[3px] rounded-2xl p-5 hover:border-rule-strong hover:shadow-sm transition-all flex flex-col justify-between gap-3',
+              cat.borderClass,
+            ]}
+          >
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="inline-flex items-center gap-2 font-editorial text-lg font-semibold text-ink group-hover:text-teal transition-colors">
+                  <span class:list={['w-2.5 h-2.5 rounded-full', cat.dotClass]} />
+                  {cat.label}
+                </span>
+                <span class="font-mono text-xs px-2 py-0.5 rounded-full bg-paper-alt text-ink-muted border border-rule">
+                  {count}
+                </span>
+              </div>
+              <p class="text-xs text-ink-muted leading-relaxed">{cat.description}</p>
+            </div>
+            <span class="text-xs font-semibold text-teal group-hover:translate-x-0.5 transition-transform inline-flex items-center gap-1">
+              Explore pillar →
+            </span>
+          </a>
+        );
+      })}
+    </div>
+  </section>
+
+  <!-- Latest Dispatches -->
+  <section class="max-w-6xl mx-auto px-4 sm:px-6 pt-14">
+    <div class="flex items-end justify-between gap-4 mb-6">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-teal mb-1">Latest Archive</p>
+        <h2 class="font-editorial text-2xl sm:text-3xl font-semibold text-ink">Recent Verified Stories</h2>
+      </div>
+      <a href="/explore/" class="text-sm font-semibold text-teal hover:text-teal-dark">
+        Browse all {stories.length} stories →
+      </a>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {latestStories.map((story) => (
+        <StoryCard story={story} />
+      ))}
+    </div>
+  </section>
+
+  <!-- Editorial Standards Band -->
+  <section class="max-w-6xl mx-auto px-4 sm:px-6 pt-14">
+    <div class="bg-[#0F5C52] text-[#F6F2E9] rounded-2xl p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+      <div class="lg:col-span-8 space-y-3">
+        <p class="text-xs font-mono uppercase tracking-[0.16em] text-[#A8DBD1]">Editorial Filter</p>
+        <h2 class="font-editorial text-2xl sm:text-3xl font-semibold text-white">
+          Why you won't find partisan politics here.
+        </h2>
+        <p class="text-sm sm:text-base text-[#DCF0EC] leading-relaxed">
+          Electoral debates, political rhetoric, and outrage cycles already dominate every feed. India Forward
+          focuses exclusively on measurable human, scientific, ecological, and civic milestones—verified with
+          primary sources and reviewed by humans before publication. Policy-adjacent milestones appear only when
+          they deliver a concrete, verifiable public-good outcome.
+        </p>
+      </div>
+      <div class="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-3">
+        <a
+          href="/explore/"
+          class="inline-flex items-center justify-center px-5 py-3 rounded-full bg-white text-teal font-semibold text-sm hover:bg-paper transition-colors"
+        >
+          Search & Filter Stories
+        </a>
+        <a
+          href="/rss.xml"
+          class="inline-flex items-center justify-center px-5 py-3 rounded-full border border-[#5FA89C] text-white font-semibold text-sm hover:bg-teal-dark transition-colors"
+        >
+          Subscribe via RSS
+        </a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

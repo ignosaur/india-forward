@@ -1,0 +1,28 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Page Not Found">
+  <section class="max-w-2xl mx-auto px-4 sm:px-6 py-24 text-center space-y-5">
+    <p class="font-mono text-xs uppercase tracking-[0.18em] text-teal">404 · Dispatch Not Found</p>
+    <h1 class="font-editorial text-4xl font-semibold text-ink">We couldn't find that page.</h1>
+    <p class="text-base text-ink-muted leading-relaxed">
+      The story or link may have moved, or the URL might have a typo. You can jump straight back to
+      the front page or search the entire India Forward archive.
+    </p>
+    <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+      <a
+        href="/"
+        class="px-5 py-2.5 rounded-full bg-teal text-white text-sm font-semibold hover:bg-teal-dark transition-colors"
+      >
+        Return Home
+      </a>
+      <a
+        href="/explore/"
+        class="px-5 py-2.5 rounded-full border border-rule-strong bg-surface text-ink text-sm font-semibold hover:bg-paper-alt transition-colors"
+      >
+        Search Archive
+      </a>
+    </div>
+  </section>
+</BaseLayout>

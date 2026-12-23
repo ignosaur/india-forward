@@ -1,0 +1,30 @@
+{
+  "name": "india-forward",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Curated positive news, science, technology, humanitarian, and civic advancements from India — cutting through the noise.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "validate": "node scripts/validate-stories.mjs",
+    "ingest": "node scripts/ingest-feeds.mjs",
+    "ingest:dry": "node scripts/ingest-feeds.mjs --dry-run",
+    "promote": "node scripts/promote-draft.mjs"
+  },
+  "dependencies": {
+    "@astrojs/rss": "^4.0.12",
+    "@astrojs/sitemap": "^3.4.0",
+    "@tailwindcss/vite": "^4.1.4",
+    "astro": "^5.7.10",
+    "tailwindcss": "^4.1.4"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.4",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
