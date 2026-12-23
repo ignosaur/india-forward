@@ -4,7 +4,7 @@
  *
  * Fetches reputable non-partisan feeds from curation/feeds.json, applies a strict
  * deterministic anti-politics filter (curation/editorial-rules.json), optionally
- * scores & summarizes candidates with Gemini (GEMINI_API_KEY) or OpenAI (OPENAI_API_KEY),
+ * scores & summarizes candidates with Gemini (GEMINI_API_KEY),
  * and writes human-reviewable Markdown drafts to curation/drafts/.
  *
  * Never publishes directly to src/content/stories/ — human review is always required.
@@ -21,13 +21,7 @@ const RULES_PATH = path.join(ROOT, 'curation', 'editorial-rules.json');
 const STORIES_DIR = path.join(ROOT, 'src', 'content', 'stories');
 const DRAFTS_DIR = path.join(ROOT, 'curation', 'drafts');
 
-const args = new Set(process.argv.slice(2));
-const DRY_RUN = args.has('--dry-run');
-const NO_AI = args.has('--no-ai');
-const limitArg = process.argv.find((a) => a.startsWith('--limit='));
-const MAX_DRAFTS = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 5) : 5;
-
-function decodeXmlEntities(str = '') {
+export function decodeXmlEntities(str = '') {
   return str
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&amp;/g, '&')
@@ -46,13 +40,13 @@ function decodeXmlEntities(str = '') {
     .trim();
 }
 
-function extractTag(block, tagName) {
+export function extractTag(block, tagName) {
   const rx = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i');
   const match = block.match(rx);
   return match ? decodeXmlEntities(match[1]) : '';
 }
 
-function parseRssOrAtom(xml) {
+export function parseRssOrAtom(xml) {
   const items = [];
 
   // RSS <item>
@@ -85,7 +79,7 @@ function parseRssOrAtom(xml) {
   return items;
 }
 
-function slugify(text) {
+export function slugify(text) {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -93,8 +87,44 @@ function slugify(text) {
     .slice(0, 64);
 }
 
-function escapeYaml(str = '') {
+export function escapeYaml(str = '') {
   return String(str).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim();
+}
+
+export function compileEditorialRules(rules) {
+  return {
+    blockedRegexes: rules.blockedPatterns.map((p) => new RegExp(p, 'i')),
+    positiveRegexes: rules.positiveSignals.map(
+      (w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'),
+    ),
+    minimumSignificanceScore: rules.minimumSignificanceScore ?? 7,
+  };
+}
+
+export function screenCandidateItem(item, feed, compiledRules, existingUrls) {
+  const normalizedUrl = item.link.replace(/\/$/, '');
+  if (existingUrls.has(normalizedUrl)) {
+    return { accepted: false, reason: 'duplicate_url', signalHits: 0 };
+  }
+
+  const text = `${item.title} ${item.description}`;
+  if (feed.indiaKeywordRequired && !/\b(india|indian|isro|bharat)\b/i.test(text)) {
+    return { accepted: false, reason: 'missing_india_keyword', signalHits: 0 };
+  }
+
+  // Stage 1: Deterministic anti-politics & anti-outrage filter
+  const blocked = compiledRules.blockedRegexes.find((rx) => rx.test(text));
+  if (blocked) {
+    return { accepted: false, reason: `blocked:${blocked.source}`, signalHits: 0 };
+  }
+
+  // Require at least one constructive progress signal
+  const signalHits = compiledRules.positiveRegexes.filter((rx) => rx.test(text)).length;
+  if (signalHits === 0) {
+    return { accepted: false, reason: 'no_positive_signal', signalHits: 0 };
+  }
+
+  return { accepted: true, signalHits };
 }
 
 async function getExistingSourceUrls() {
@@ -165,10 +195,11 @@ Return JSON with exact keys:
   return JSON.parse(text);
 }
 
-function buildDraftMarkdown(candidate, ai) {
-  const dateObj = candidate.pubDate && !Number.isNaN(Date.parse(candidate.pubDate))
-    ? new Date(candidate.pubDate)
-    : new Date();
+export function buildDraftMarkdown(candidate, ai) {
+  const dateObj =
+    candidate.pubDate && !Number.isNaN(Date.parse(candidate.pubDate))
+      ? new Date(candidate.pubDate)
+      : new Date();
   const isoDate = dateObj.toISOString().slice(0, 10);
 
   const category = ai?.category || candidate.defaultCategory || 'technology';
@@ -183,7 +214,8 @@ function buildDraftMarkdown(candidate, ai) {
     'TODO (Editor): Summarize the durable human, scientific, ecological, or civic impact of this milestone in 1-2 sentences.';
   const impactMetric = ai?.impactMetric || 'TODO: Metric';
   const impactLabel = ai?.impactLabel || 'TODO: Short context label';
-  const tags = Array.isArray(ai?.tags) && ai.tags.length >= 2 ? ai.tags : [category, 'india-progress'];
+  const tags =
+    Array.isArray(ai?.tags) && ai.tags.length >= 2 ? ai.tags : [category, 'india-progress'];
 
   return `---
 title: "${escapeYaml(candidate.title)}"
@@ -215,15 +247,20 @@ ${candidate.description || 'Expand with verified context, concrete metrics, and 
 }
 
 async function main() {
+  const args = new Set(process.argv.slice(2));
+  const dryRun = args.has('--dry-run');
+  const noAi = args.has('--no-ai');
+  const limitArg = process.argv.find((a) => a.startsWith('--limit='));
+  const maxDrafts = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 5) : 5;
+
   const feedsConfig = JSON.parse(await fs.readFile(FEEDS_PATH, 'utf8'));
   const rules = JSON.parse(await fs.readFile(RULES_PATH, 'utf8'));
-  const blockedRegexes = rules.blockedPatterns.map((p) => new RegExp(p, 'i'));
-  const positiveRegexes = rules.positiveSignals.map((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'));
+  const compiledRules = compileEditorialRules(rules);
   const existingUrls = await getExistingSourceUrls();
 
-  const geminiKey = !NO_AI ? process.env.GEMINI_API_KEY : '';
+  const geminiKey = !noAi ? process.env.GEMINI_API_KEY : '';
   console.log(
-    `India Forward Intake — mode: ${DRY_RUN ? 'DRY RUN' : 'WRITE DRAFTS'} | AI screening: ${geminiKey ? 'Gemini enabled' : 'Heuristic only'} | max drafts: ${MAX_DRAFTS}`,
+    `India Forward Intake — mode: ${dryRun ? 'DRY RUN' : 'WRITE DRAFTS'} | AI screening: ${geminiKey ? 'Gemini enabled' : 'Heuristic only'} | max drafts: ${maxDrafts}`,
   );
 
   const candidates = [];
@@ -248,28 +285,15 @@ async function main() {
       console.log(`Fetched ${items.length} item(s) from ${feed.name}`);
 
       for (const item of items) {
-        const normalizedUrl = item.link.replace(/\/$/, '');
-        if (existingUrls.has(normalizedUrl)) continue;
-
-        const text = `${item.title} ${item.description}`;
-        if (feed.indiaKeywordRequired && !/\b(india|indian|isro|bharat)\b/i.test(text)) {
-          continue;
-        }
-
-        // Stage 1: Deterministic anti-politics & anti-outrage filter
-        const blocked = blockedRegexes.find((rx) => rx.test(text));
-        if (blocked) continue;
-
-        // Require at least one constructive progress signal
-        const signalHits = positiveRegexes.filter((rx) => rx.test(text)).length;
-        if (signalHits === 0) continue;
+        const screening = screenCandidateItem(item, feed, compiledRules, existingUrls);
+        if (!screening.accepted) continue;
 
         candidates.push({
           ...item,
           feedId: feed.id,
           feedName: feed.name,
           defaultCategory: feed.defaultCategory,
-          signalHits,
+          signalHits: screening.signalHits,
         });
       }
     } catch (err) {
@@ -280,20 +304,25 @@ async function main() {
   candidates.sort((a, b) => b.signalHits - a.signalHits);
   console.log(`Stage 1 deterministic filter passed ${candidates.length} candidate(s).`);
 
-  if (!DRY_RUN) {
+  if (!dryRun) {
     await fs.mkdir(DRAFTS_DIR, { recursive: true });
   }
 
   let written = 0;
   for (const candidate of candidates) {
-    if (written >= MAX_DRAFTS) break;
+    if (written >= maxDrafts) break;
 
     let aiResult = null;
     if (geminiKey) {
       try {
         aiResult = await evaluateWithGemini(candidate, geminiKey);
-        if (!aiResult.accept || (aiResult.significanceScore ?? 0) < (rules.minimumSignificanceScore ?? 7)) {
-          console.log(`SKIP (AI rejected ${aiResult.significanceScore ?? 0}/10): ${candidate.title} — ${aiResult.reason}`);
+        if (
+          !aiResult.accept ||
+          (aiResult.significanceScore ?? 0) < compiledRules.minimumSignificanceScore
+        ) {
+          console.log(
+            `SKIP (AI rejected ${aiResult.significanceScore ?? 0}/10): ${candidate.title} — ${aiResult.reason}`,
+          );
           continue;
         }
       } catch (err) {
@@ -305,8 +334,10 @@ async function main() {
     const filename = `${new Date().toISOString().slice(0, 10)}-${slug}.md`;
     const draftPath = path.join(DRAFTS_DIR, filename);
 
-    if (DRY_RUN) {
-      console.log(`[DRY RUN] Would create draft: curation/drafts/${filename} (signals: ${candidate.signalHits})`);
+    if (dryRun) {
+      console.log(
+        `[DRY RUN] Would create draft: curation/drafts/${filename} (signals: ${candidate.signalHits})`,
+      );
     } else {
       const md = buildDraftMarkdown(candidate, aiResult);
       await fs.writeFile(draftPath, md, 'utf8');
@@ -315,10 +346,15 @@ async function main() {
     written++;
   }
 
-  console.log(`Done. ${DRY_RUN ? 'Previewed' : 'Generated'} ${written} candidate draft(s).`);
+  console.log(`Done. ${dryRun ? 'Previewed' : 'Generated'} ${written} candidate draft(s).`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectRun =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

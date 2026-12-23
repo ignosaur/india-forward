@@ -7,13 +7,9 @@ const siteUrl = process.env.PUBLIC_SITE_URL || 'https://india-forward.pages.dev'
 export default defineConfig({
   site: siteUrl,
   output: 'static',
+  compressHTML: true,
   integrations: [sitemap()],
   vite: {
     plugins: [tailwindcss()],
-  },
-  markdown: {
-    shikiConfig: {
-      theme: 'github-light',
-    },
   },
 });

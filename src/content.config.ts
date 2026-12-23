@@ -1,11 +1,12 @@
-import { defineCollection, z } from 'astro:content';
+import { defineCollection } from 'astro:content';
+import { z } from 'astro/zod';
 import { glob } from 'astro/loaders';
 import { CATEGORY_IDS } from './lib/categories';
 
 const sourceSchema = z.object({
   title: z.string().min(3),
   publisher: z.string().min(2),
-  url: z.string().url(),
+  url: z.url(),
 });
 
 const stories = defineCollection({

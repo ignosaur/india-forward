@@ -1,6 +1,6 @@
 ---
 import { CATEGORY_LIST, CATEGORIES } from '../lib/categories';
-import type { SearchDocument } from '../lib/stories';
+import { serializeSafeJson, type SearchDocument } from '../lib/search';
 
 interface Props {
   documents: SearchDocument[];
@@ -188,91 +188,64 @@ const categoryStyles = Object.fromEntries(
   </div>
 </section>
 
-<script id="india-forward-index" type="application/json" set:html={JSON.stringify(documents)} />
-<script id="india-forward-categories" type="application/json" set:html={JSON.stringify(categoryStyles)} />
+<script id="india-forward-index" type="application/json" set:html={serializeSafeJson(documents)} />
+<script id="india-forward-categories" type="application/json" set:html={serializeSafeJson(categoryStyles)} />
 
-<script is:inline>
-  (() => {
-    const indexEl = document.getElementById('india-forward-index');
-    const catsEl = document.getElementById('india-forward-categories');
-    if (!indexEl || !catsEl) return;
+<script>
+  import {
+    DEFAULT_SEARCH_STATE,
+    escapeHtml,
+    filterAndSortDocuments,
+    getLatestReferenceMs,
+    parseQueryState,
+    serializeQueryState,
+    type CategoryStyle,
+    type SearchDocument,
+    type SearchState,
+    type SortOption,
+    type TimeframeOption,
+  } from '../lib/search';
 
-    const docs = JSON.parse(indexEl.textContent || '[]');
-    const categoryMeta = JSON.parse(catsEl.textContent || '{}');
+  const indexEl = document.getElementById('india-forward-index');
+  const catsEl = document.getElementById('india-forward-categories');
 
-    const searchInput = document.getElementById('explore-search-input');
-    const regionSelect = document.getElementById('region-filter');
-    const timeframeSelect = document.getElementById('timeframe-filter');
-    const sortSelect = document.getElementById('sort-filter');
+  if (indexEl && catsEl) {
+    const docs: SearchDocument[] = JSON.parse(indexEl.textContent || '[]');
+    const categoryMeta: Record<string, CategoryStyle> = JSON.parse(catsEl.textContent || '{}');
+
+    const searchInput = document.getElementById('explore-search-input') as HTMLInputElement | null;
+    const regionSelect = document.getElementById('region-filter') as HTMLSelectElement | null;
+    const timeframeSelect = document.getElementById('timeframe-filter') as HTMLSelectElement | null;
+    const sortSelect = document.getElementById('sort-filter') as HTMLSelectElement | null;
     const resultsGrid = document.getElementById('explore-results-grid');
     const emptyState = document.getElementById('explore-empty-state');
     const resultsSummary = document.getElementById('results-summary');
     const activeFiltersBar = document.getElementById('active-filters-bar');
     const activeFilterChips = document.getElementById('active-filter-chips');
-    const clearAllBtn = document.getElementById('clear-all-filters-btn');
-    const emptyResetBtn = document.getElementById('empty-reset-btn');
-    const copyBtn = document.getElementById('copy-share-url-btn');
+    const clearAllBtn = document.getElementById('clear-all-filters-btn') as HTMLButtonElement | null;
+    const emptyResetBtn = document.getElementById('empty-reset-btn') as HTMLButtonElement | null;
+    const copyBtn = document.getElementById('copy-share-url-btn') as HTMLButtonElement | null;
     const copyLabel = document.getElementById('copy-share-url-label');
-    const categoryButtons = Array.from(document.querySelectorAll('[data-category-pill]'));
-    const tagButtons = Array.from(document.querySelectorAll('[data-tag-pill]'));
+    const categoryButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-category-pill]'));
+    const tagButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tag-pill]'));
 
-    // Determine reference "today" based on latest date in archive or real clock, whichever is later
-    const latestPublishedMs = docs.reduce((max, d) => {
-      const t = Date.parse(d.publishedAt);
-      return Number.isFinite(t) && t > max ? t : max;
-    }, Date.now());
-    const referenceNowMs = Math.max(Date.now(), latestPublishedMs);
+    const referenceNowMs = getLatestReferenceMs(docs);
+    let state: SearchState = { ...DEFAULT_SEARCH_STATE };
 
-    const state = {
-      q: '',
-      category: '',
-      region: '',
-      timeframe: 'all',
-      tag: '',
-      sort: 'newest',
-    };
-
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    function readStateFromUrl() {
-      const params = new URLSearchParams(window.location.search);
-      state.q = (params.get('q') || '').trim();
-      state.category = params.get('category') || '';
-      state.region = params.get('region') || '';
-      state.timeframe = params.get('timeframe') || 'all';
-      state.tag = params.get('tag') || '';
-      state.sort = params.get('sort') || 'newest';
-    }
-
-    function syncUrlFromState() {
-      const params = new URLSearchParams();
-      if (state.q) params.set('q', state.q);
-      if (state.category) params.set('category', state.category);
-      if (state.region) params.set('region', state.region);
-      if (state.timeframe && state.timeframe !== 'all') params.set('timeframe', state.timeframe);
-      if (state.tag) params.set('tag', state.tag);
-      if (state.sort && state.sort !== 'newest') params.set('sort', state.sort);
-
-      const query = params.toString();
+    function syncUrlFromState(): void {
+      const query = serializeQueryState(state);
       const nextUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
       window.history.replaceState(null, '', nextUrl);
     }
 
-    function syncControlsFromState() {
+    function syncControlsFromState(): void {
       if (searchInput) searchInput.value = state.q;
       if (regionSelect) regionSelect.value = state.region;
       if (timeframeSelect) timeframeSelect.value = state.timeframe;
       if (sortSelect) sortSelect.value = state.sort;
 
       categoryButtons.forEach((btn) => {
-        const val = btn.getAttribute('data-category-pill') || '';
+        const val = btn.getAttribute('data-category-pill') ?? '';
         const isActive = val === state.category;
         btn.classList.toggle('bg-teal', isActive);
         btn.classList.toggle('text-white', isActive);
@@ -283,7 +256,7 @@ const categoryStyles = Object.fromEntries(
       });
 
       tagButtons.forEach((btn) => {
-        const val = btn.getAttribute('data-tag-pill') || '';
+        const val = btn.getAttribute('data-tag-pill') ?? '';
         const isActive = val.toLowerCase() === state.tag.toLowerCase();
         btn.classList.toggle('bg-teal-soft', isActive);
         btn.classList.toggle('border-teal', isActive);
@@ -295,49 +268,10 @@ const categoryStyles = Object.fromEntries(
       });
     }
 
-    function matchesTimeframe(doc, timeframe) {
-      if (!timeframe || timeframe === 'all') return true;
-      if (timeframe === '2026' || timeframe === '2025') {
-        return String(doc.year) === timeframe;
-      }
-      const docMs = Date.parse(doc.publishedAt);
-      if (!Number.isFinite(docMs)) return true;
-      const diffDays = (referenceNowMs - docMs) / (1000 * 60 * 60 * 24);
-      if (timeframe === '30d') return diffDays <= 31;
-      if (timeframe === '90d') return diffDays <= 92;
-      return true;
-    }
+    function renderActiveChips(): void {
+      if (!activeFiltersBar || !activeFilterChips) return;
 
-    function scoreSearch(doc, tokens) {
-      if (tokens.length === 0) return 1;
-      const titleLower = doc.title.toLowerCase();
-      const summaryLower = doc.summary.toLowerCase();
-      const whyLower = doc.whyItMatters.toLowerCase();
-      const tagsLower = doc.tags.join(' ').toLowerCase();
-      const regionLower = doc.region.toLowerCase();
-      const catLower = `${doc.categoryLabel} ${doc.categoryShortLabel}`.toLowerCase();
-      const sourcesLower = doc.sourcePublishers.join(' ').toLowerCase();
-      const bodyLower = doc.bodyText.toLowerCase();
-
-      let score = 0;
-      for (const token of tokens) {
-        let tokenScore = 0;
-        if (titleLower.includes(token)) tokenScore += 10;
-        if (tagsLower.includes(token)) tokenScore += 7;
-        if (regionLower.includes(token)) tokenScore += 6;
-        if (catLower.includes(token)) tokenScore += 5;
-        if (summaryLower.includes(token)) tokenScore += 4;
-        if (whyLower.includes(token)) tokenScore += 3;
-        if (sourcesLower.includes(token)) tokenScore += 2;
-        if (bodyLower.includes(token)) tokenScore += 1;
-        if (tokenScore === 0) return 0; // Require all terms to match
-        score += tokenScore;
-      }
-      return score;
-    }
-
-    function renderActiveChips() {
-      const chips = [];
+      const chips: Array<{ key: 'q' | 'category' | 'region' | 'timeframe' | 'tag'; label: string }> = [];
       if (state.q) chips.push({ key: 'q', label: `Search: "${state.q}"` });
       if (state.category) {
         const label = categoryMeta[state.category]?.shortLabel || state.category;
@@ -345,8 +279,14 @@ const categoryStyles = Object.fromEntries(
       }
       if (state.region) chips.push({ key: 'region', label: `Region: ${state.region}` });
       if (state.timeframe && state.timeframe !== 'all') {
-        const tfMap = { '30d': 'Last 30 Days', '90d': 'Last 90 Days', '2026': '2026', '2025': '2025' };
-        chips.push({ key: 'timeframe', label: `Time: ${tfMap[state.timeframe] || state.timeframe}` });
+        const tfMap: Record<TimeframeOption, string> = {
+          all: 'All Time',
+          '30d': 'Last 30 Days',
+          '90d': 'Last 90 Days',
+          '2026': '2026',
+          '2025': '2025',
+        };
+        chips.push({ key: 'timeframe', label: `Time: ${tfMap[state.timeframe]}` });
       }
       if (state.tag) chips.push({ key: 'tag', label: `#${state.tag}` });
 
@@ -374,18 +314,22 @@ const categoryStyles = Object.fromEntries(
         )
         .join('');
 
-      activeFilterChips.querySelectorAll('[data-remove-chip]').forEach((btn) => {
+      activeFilterChips.querySelectorAll<HTMLButtonElement>('[data-remove-chip]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const key = btn.getAttribute('data-remove-chip');
           if (key === 'timeframe') state.timeframe = 'all';
-          else if (key && key in state) state[key] = '';
+          else if (key === 'q') state.q = '';
+          else if (key === 'category') state.category = '';
+          else if (key === 'region') state.region = '';
+          else if (key === 'tag') state.tag = '';
           update();
         });
       });
     }
 
-    function renderCard(doc) {
-      const cat = categoryMeta[doc.category] || {
+    function renderCard(doc: SearchDocument): string {
+      const cat: CategoryStyle = categoryMeta[doc.category] ?? {
+        label: doc.categoryLabel,
         shortLabel: doc.categoryShortLabel,
         badgeClass: 'bg-paper-alt text-ink border-rule',
         dotClass: 'bg-teal',
@@ -452,51 +396,22 @@ const categoryStyles = Object.fromEntries(
       `;
     }
 
-    function update() {
+    function update(): void {
       syncControlsFromState();
       syncUrlFromState();
       renderActiveChips();
 
-      const tokens = state.q
-        .toLowerCase()
-        .split(/\s+/)
-        .map((t) => t.trim())
-        .filter(Boolean);
+      const filtered = filterAndSortDocuments(docs, state, referenceNowMs);
+      const count = filtered.length;
 
-      const scored = [];
-      for (const doc of docs) {
-        if (state.category && doc.category !== state.category) continue;
-        if (state.region && doc.region !== state.region) continue;
-        if (!matchesTimeframe(doc, state.timeframe)) continue;
-        if (state.tag && !doc.tags.some((t) => t.toLowerCase() === state.tag.toLowerCase())) continue;
-
-        const relevance = scoreSearch(doc, tokens);
-        if (relevance <= 0) continue;
-        scored.push({ doc, relevance });
+      if (resultsSummary) {
+        resultsSummary.textContent =
+          count === 1
+            ? 'Showing 1 verified dispatch'
+            : `Showing ${count} verified dispatches${count !== docs.length ? ` (out of ${docs.length})` : ''}`;
       }
 
-      scored.sort((a, b) => {
-        if (tokens.length > 0 && b.relevance !== a.relevance) {
-          return b.relevance - a.relevance;
-        }
-        if (state.sort === 'featured') {
-          if (a.doc.featured !== b.doc.featured) return a.doc.featured ? -1 : 1;
-          return Date.parse(b.doc.publishedAt) - Date.parse(a.doc.publishedAt);
-        }
-        if (state.sort === 'oldest') {
-          return Date.parse(a.doc.publishedAt) - Date.parse(b.doc.publishedAt);
-        }
-        if (state.sort === 'az') {
-          return a.doc.title.localeCompare(b.doc.title);
-        }
-        return Date.parse(b.doc.publishedAt) - Date.parse(a.doc.publishedAt);
-      });
-
-      const count = scored.length;
-      resultsSummary.textContent =
-        count === 1
-          ? 'Showing 1 verified dispatch'
-          : `Showing ${count} verified dispatches${count !== docs.length ? ` (out of ${docs.length})` : ''}`;
+      if (!resultsGrid || !emptyState) return;
 
       if (count === 0) {
         resultsGrid.innerHTML = '';
@@ -505,10 +420,10 @@ const categoryStyles = Object.fromEntries(
       } else {
         emptyState.classList.add('hidden');
         resultsGrid.classList.remove('hidden');
-        resultsGrid.innerHTML = scored.map(({ doc }) => renderCard(doc)).join('');
-        resultsGrid.querySelectorAll('[data-inline-tag]').forEach((btn) => {
+        resultsGrid.innerHTML = filtered.map((doc) => renderCard(doc)).join('');
+        resultsGrid.querySelectorAll<HTMLButtonElement>('[data-inline-tag]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const clickedTag = btn.getAttribute('data-inline-tag') || '';
+            const clickedTag = btn.getAttribute('data-inline-tag') ?? '';
             state.tag = state.tag.toLowerCase() === clickedTag.toLowerCase() ? '' : clickedTag;
             update();
           });
@@ -516,56 +431,51 @@ const categoryStyles = Object.fromEntries(
       }
     }
 
-    function resetAll() {
-      state.q = '';
-      state.category = '';
-      state.region = '';
-      state.timeframe = 'all';
-      state.tag = '';
-      state.sort = 'newest';
+    function resetAll(): void {
+      state = { ...DEFAULT_SEARCH_STATE };
       update();
     }
 
     // Event bindings
     if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        state.q = e.target.value.trim();
+      searchInput.addEventListener('input', () => {
+        state.q = searchInput.value.trim();
         update();
       });
     }
 
     categoryButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.category = btn.getAttribute('data-category-pill') || '';
+        state.category = btn.getAttribute('data-category-pill') ?? '';
         update();
       });
     });
 
     tagButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const clickedTag = btn.getAttribute('data-tag-pill') || '';
+        const clickedTag = btn.getAttribute('data-tag-pill') ?? '';
         state.tag = state.tag.toLowerCase() === clickedTag.toLowerCase() ? '' : clickedTag;
         update();
       });
     });
 
     if (regionSelect) {
-      regionSelect.addEventListener('change', (e) => {
-        state.region = e.target.value;
+      regionSelect.addEventListener('change', () => {
+        state.region = regionSelect.value;
         update();
       });
     }
 
     if (timeframeSelect) {
-      timeframeSelect.addEventListener('change', (e) => {
-        state.timeframe = e.target.value;
+      timeframeSelect.addEventListener('change', () => {
+        state.timeframe = timeframeSelect.value as TimeframeOption;
         update();
       });
     }
 
     if (sortSelect) {
-      sortSelect.addEventListener('change', (e) => {
-        state.sort = e.target.value;
+      sortSelect.addEventListener('change', () => {
+        state.sort = sortSelect.value as SortOption;
         update();
       });
     }
@@ -591,8 +501,13 @@ const categoryStyles = Object.fromEntries(
     }
 
     // Keyboard shortcut: "/" to focus search
-    window.addEventListener('keydown', (e) => {
-      if (e.key === '/' && document.activeElement !== searchInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) {
+    window.addEventListener('keydown', (e: KeyboardEvent) => {
+      const activeTag = document.activeElement?.tagName ?? '';
+      if (
+        e.key === '/' &&
+        document.activeElement !== searchInput &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag)
+      ) {
         e.preventDefault();
         searchInput?.focus();
       } else if (e.key === 'Escape' && document.activeElement === searchInput && state.q) {
@@ -602,7 +517,7 @@ const categoryStyles = Object.fromEntries(
     });
 
     // Hydrate from URL on initial load
-    readStateFromUrl();
+    state = parseQueryState(window.location.search);
     update();
-  })();
+  }
 </script>

@@ -4,7 +4,7 @@
 
 ## Architecture
 
-- **Framework:** [Astro 5](https://astro.build) (100% static output, zero backend required) + Tailwind CSS v4 + TypeScript
+- **Framework:** [Astro 7](https://astro.build) (100% static output, zero backend required) + Tailwind CSS v4 + TypeScript
 - **Content Store:** Git-backed Markdown collection in `src/content/stories/` validated by Zod (`src/content.config.ts`)
 - **Search & Filters:** Instant client-side full-text search + category, state/region, timeframe, and tag filtering on `/explore/` with bi-directional URL query sync (`?q=&category=&region=&timeframe=&tag=&sort=`) and a build-time `/search-index.json`
 - **Syndication:** RSS 2.0 feed at `/rss.xml` and XML sitemap at `/sitemap-index.xml`
@@ -12,6 +12,8 @@
 - **Hosting:** Ready for Cloudflare Pages (`wrangler.jsonc`, `public/_headers`) or any static CDN
 
 ## Quick Start
+
+Requires **Node.js `>=22.23.4`** (pinned via `.nvmrc`).
 
 ```bash
 npm install
@@ -26,8 +28,11 @@ Open `http://localhost:4321` locally.
 | --- | --- |
 | `npm run dev` | Start Astro local dev server |
 | `npm run validate` | Run schema, source citation, and non-political editorial checks on all stories |
+| `npm run lint` | Run ESLint 10 across `.ts`, `.astro`, `.mjs`, and test files |
 | `npm run check` | Run Astro + TypeScript diagnostics |
+| `npm run typecheck` | Run `astro check` and `tsc --noEmit` |
 | `npm run build` | Build production static output into `dist/` |
+| `npm test` | Run Node unit and build-output tests (`tests/*.test.ts`) |
 | `npm run preview` | Preview the production static build locally |
 | `npm run ingest:dry` | Preview candidate stories from configured RSS feeds without writing files |
 | `npm run ingest` | Fetch RSS feeds, apply anti-politics filter (+ optional Gemini AI screening), and write drafts to `curation/drafts/` |
@@ -37,7 +42,7 @@ Open `http://localhost:4321` locally.
 
 1. Create a Markdown file in `src/content/stories/<slug>.md` with the required frontmatter (`title`, `summary`, `whyItMatters`, `category`, `tags`, `publishedAt`, `region`, `impactMetric`, `impactLabel`, `featured`, `sources`).
 2. Allowed `category` values: `technology`, `science-space`, `humanitarian`, `climate`, `infrastructure`, `culture-society`.
-3. Run `npm run validate && npm run build`.
+3. Run `npm run validate && npm run lint && npm run typecheck && npm run build && npm test`.
 4. Commit and push to `main` — Cloudflare Pages rebuilds and deploys automatically.
 
 ### Non-Political Editorial Guardrail
@@ -54,6 +59,7 @@ Stories matching partisan, electoral, or outrage keywords fail `npm run validate
    - **Framework preset:** `Astro`
    - **Build command:** `npm run validate && npm run build`
    - **Build output directory:** `dist`
+   - **Environment variable:** `NODE_VERSION=22` (if not automatically picked up from `.nvmrc`)
    - **Environment variable (optional):** `PUBLIC_SITE_URL=https://your-custom-domain.com`
 4. Click **Save and Deploy**. Every push to `main` publishes automatically, and every PR gets a live preview URL.
 

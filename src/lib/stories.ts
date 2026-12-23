@@ -2,30 +2,10 @@ import { getCollection, type CollectionEntry } from 'astro:content';
 import { getCategoryMeta } from './categories';
 import { estimateReadingMinutes, formatDisplayDate, formatIsoDate, stripMarkdown } from './format';
 
-export type StoryEntry = CollectionEntry<'stories'>;
+import type { SearchDocument } from './search';
 
-export interface SearchDocument {
-  slug: string;
-  url: string;
-  title: string;
-  summary: string;
-  whyItMatters: string;
-  category: string;
-  categoryLabel: string;
-  categoryShortLabel: string;
-  tags: string[];
-  region: string;
-  publishedAt: string;
-  publishedDisplay: string;
-  year: number;
-  impactMetric: string;
-  impactLabel: string;
-  featured: boolean;
-  readingMinutes: number;
-  sourcePublishers: string[];
-  sourceCount: number;
-  bodyText: string;
-}
+export type StoryEntry = CollectionEntry<'stories'>;
+export type { SearchDocument };
 
 export async function getSortedStories(): Promise<StoryEntry[]> {
   const entries = await getCollection('stories');
