@@ -9,7 +9,7 @@
 - **Search & Filters:** Instant client-side full-text search + category, state/region, timeframe, and tag filtering on `/explore/` with bi-directional URL query sync (`?q=&category=&region=&timeframe=&tag=&sort=`) and a build-time `/search-index.json`
 - **Syndication:** RSS 2.0 feed at `/rss.xml` and XML sitemap at `/sitemap-index.xml`
 - **Curation Pipeline:** Human-in-the-loop RSS + optional Gemini AI intake (`scripts/ingest-feeds.mjs`) with deterministic anti-politics filtering (`curation/editorial-rules.json`) and weekly PR automation (`.github/workflows/intake-drafts.yml`)
-- **Hosting:** Ready for Cloudflare Pages (`wrangler.jsonc`, `public/_headers`) or any static CDN
+- **Hosting:** Ready for Cloudflare Workers static assets (`wrangler.jsonc`, `public/_headers`) or any static CDN
 
 ## Quick Start
 
@@ -49,25 +49,32 @@ Open `http://localhost:4321` locally.
 
 Stories matching partisan, electoral, or outrage keywords fail `npm run validate` by default. If a policy-adjacent milestone delivers a concrete, verifiable public-good outcome and merits an exception, document the rationale explicitly in the story's `politicsExceptionReason` frontmatter field.
 
-## Deploying to Cloudflare Pages
+## Deploying to Cloudflare
 
-### Option A: Automatic Git Integration (Recommended)
+This repository is connected to a Cloudflare Worker named `india-forward` via **Workers Builds**. `wrangler.jsonc` serves the built `dist/` directory as static assets:
 
-1. In the **Cloudflare Dashboard**, go to **Workers & Pages → Create → Pages → Connect to Git**.
-2. Select `ignosaur/india-forward`.
-3. Configure build settings:
-   - **Framework preset:** `Astro`
-   - **Build command:** `npm run validate && npm run build`
-   - **Build output directory:** `dist`
-   - **Environment variable:** `NODE_VERSION=22` (if not automatically picked up from `.nvmrc`)
-   - **Environment variable (optional):** `PUBLIC_SITE_URL=https://your-custom-domain.com`
-4. Click **Save and Deploy**. Every push to `main` publishes automatically, and every PR gets a live preview URL.
+```jsonc
+{
+  "name": "india-forward",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" }
+}
+```
 
-### Option B: Direct CLI Deploy via Wrangler
+Workers Builds settings:
+
+- **Build command:** `npm run validate && npm run build`
+- **Deploy command:** `npx wrangler deploy`
+- **Build output directory:** `dist`
+- **Environment variable (optional):** `PUBLIC_SITE_URL=https://your-custom-domain.com`
+
+Every push to `main` rebuilds and deploys automatically, publishing `/search-index.json`, `/rss.xml`, and the rest of the static site.
+
+### Manual deploy via Wrangler
 
 ```bash
 npm run build
-npx wrangler pages deploy dist --project-name=india-forward
+npx wrangler deploy
 ```
 
 ## Enabling Weekly AI-Assisted Story Discovery
