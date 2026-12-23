@@ -49,32 +49,31 @@ Open `http://localhost:4321` locally.
 
 Stories matching partisan, electoral, or outrage keywords fail `npm run validate` by default. If a policy-adjacent milestone delivers a concrete, verifiable public-good outcome and merits an exception, document the rationale explicitly in the story's `politicsExceptionReason` frontmatter field.
 
-## Deploying to Cloudflare
+## Deploying to Cloudflare Pages
 
-This repository is connected to a Cloudflare Worker named `india-forward` via **Workers Builds**. `wrangler.jsonc` serves the built `dist/` directory as static assets:
+This repository is connected to a **Cloudflare Pages** project named `india-forward` (`https://india-forward.pages.dev`). `wrangler.jsonc` points Pages at the built `dist/` directory:
 
 ```jsonc
 {
   "name": "india-forward",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist", "not_found_handling": "404-page" }
+  "pages_build_output_dir": "./dist"
 }
 ```
 
-Workers Builds settings:
+Cloudflare Pages build settings:
 
+- **Framework preset:** `Astro`
 - **Build command:** `npm run validate && npm run build`
-- **Deploy command:** `npx wrangler deploy`
 - **Build output directory:** `dist`
-- **Environment variable (optional):** `PUBLIC_SITE_URL=https://your-custom-domain.com`
+- **Environment variable:** `PUBLIC_SITE_URL=https://india-forward.pages.dev` (or your custom domain)
 
 Every push to `main` rebuilds and deploys automatically, publishing `/search-index.json`, `/rss.xml`, and the rest of the static site.
 
 ### Manual deploy via Wrangler
 
 ```bash
-npm run build
-npx wrangler deploy
+npm run deploy
 ```
 
 ## Enabling Weekly AI-Assisted Story Discovery

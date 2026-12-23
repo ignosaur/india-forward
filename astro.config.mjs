@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 import sitemap from '@astrojs/sitemap';
 
-const siteUrl = process.env.PUBLIC_SITE_URL || 'https://india-forward.joy-calcutta.workers.dev';
+const siteUrl = process.env.PUBLIC_SITE_URL || 'https://india-forward.pages.dev';
 
 export default defineConfig({
   site: siteUrl,

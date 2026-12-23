@@ -15,7 +15,7 @@
     "ingest": "node scripts/ingest-feeds.mjs",
     "ingest:dry": "node scripts/ingest-feeds.mjs --dry-run",
     "promote": "node scripts/promote-draft.mjs",
-    "deploy": "npm run build && npx wrangler deploy"
+    "deploy": "npm run build && npx wrangler pages deploy dist --project-name=india-forward"
   },
   "dependencies": {
     "@astrojs/rss": "^4.0.20",
