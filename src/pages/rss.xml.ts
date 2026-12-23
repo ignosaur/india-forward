@@ -5,7 +5,7 @@ import { getSortedStories } from '../lib/stories';
 
 export async function GET(context: APIContext) {
   const stories = await getSortedStories();
-  const site = context.site ?? new URL('https://india-forward.pages.dev');
+  const site = context.site ?? new URL('https://india-forward.joy-calcutta.workers.dev');
 
   return rss({
     title: 'India Forward — Verified Progress & Breakthroughs from India',

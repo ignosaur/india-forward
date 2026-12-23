@@ -6,7 +6,10 @@
     "directory": "./dist",
     "not_found_handling": "404-page"
   },
-  "build": {
-    "command": "npm run validate && npm run build"
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
   }
 }
