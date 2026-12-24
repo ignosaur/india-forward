@@ -1,11 +1,12 @@
 {
-  "description": "Curated non-partisan RSS/Atom sources for India Forward candidate intake. All items require human review before moving from curation/drafts/ to src/content/stories/.",
+  "description": "Curated non-partisan RSS/Atom sources for India Forward candidate intake. All items require human review before moving from curation/drafts/ to src/content/stories/. Trust tiers: primary (official agency/peer-reviewed/research), reporting (established newsrooms), discovery (curated feature/community outlets).",
   "feeds": [
     {
       "id": "the-better-india",
       "name": "The Better India",
       "url": "https://thebetterindia.com/feed/",
       "defaultCategory": "humanitarian",
+      "tier": "discovery",
       "enabled": true
     },
     {
@@ -13,6 +14,7 @@
       "name": "Mongabay-India",
       "url": "https://india.mongabay.com/feed/",
       "defaultCategory": "climate",
+      "tier": "reporting",
       "enabled": true
     },
     {
@@ -20,6 +22,7 @@
       "name": "IndiaBioscience",
       "url": "https://indiabioscience.org/feed",
       "defaultCategory": "science-space",
+      "tier": "primary",
       "enabled": true
     },
     {
@@ -27,6 +30,7 @@
       "name": "Down To Earth — Science & Environment",
       "url": "https://www.downtoearth.org.in/rss/environment",
       "defaultCategory": "climate",
+      "tier": "reporting",
       "enabled": false
     },
     {
@@ -34,6 +38,7 @@
       "name": "The Hindu — Energy & Environment",
       "url": "https://www.thehindu.com/sci-tech/energy-and-environment/feeder/default.rss",
       "defaultCategory": "climate",
+      "tier": "reporting",
       "enabled": true
     },
     {
@@ -41,6 +46,7 @@
       "name": "ETEnergyworld",
       "url": "https://energy.economictimes.indiatimes.com/rss/topstories",
       "defaultCategory": "climate",
+      "tier": "reporting",
       "enabled": true
     },
     {
@@ -48,6 +54,7 @@
       "name": "Research Matters (IISc)",
       "url": "https://researchmatters.in/feed",
       "defaultCategory": "science-space",
+      "tier": "primary",
       "enabled": true
     },
     {
@@ -55,6 +62,7 @@
       "name": "Nature India",
       "url": "https://www.nature.com/natindia.rss",
       "defaultCategory": "science-space",
+      "tier": "primary",
       "enabled": true
     },
     {
@@ -62,6 +70,7 @@
       "name": "Inc42",
       "url": "https://inc42.com/feed/",
       "defaultCategory": "technology",
+      "tier": "reporting",
       "enabled": false
     },
     {
@@ -69,6 +78,7 @@
       "name": "Analytics India Magazine",
       "url": "https://analyticsindiamag.com/feed/",
       "defaultCategory": "technology",
+      "tier": "reporting",
       "indiaKeywordRequired": true,
       "enabled": true
     },
@@ -77,6 +87,7 @@
       "name": "The Hindu — Technology",
       "url": "https://www.thehindu.com/sci-tech/technology/feeder/default.rss",
       "defaultCategory": "technology",
+      "tier": "reporting",
       "indiaKeywordRequired": true,
       "enabled": true
     },
@@ -85,6 +96,7 @@
       "name": "India Development Review",
       "url": "https://idronline.org/feed/",
       "defaultCategory": "humanitarian",
+      "tier": "reporting",
       "enabled": true
     },
     {
@@ -92,6 +104,7 @@
       "name": "The Hindu — Health",
       "url": "https://www.thehindu.com/sci-tech/health/feeder/default.rss",
       "defaultCategory": "humanitarian",
+      "tier": "reporting",
       "enabled": true
     },
     {
@@ -99,6 +112,7 @@
       "name": "The Heritage Lab",
       "url": "https://www.theheritagelab.in/feed/",
       "defaultCategory": "culture-society",
+      "tier": "discovery",
       "enabled": true
     },
     {
@@ -106,6 +120,7 @@
       "name": "The Metro Rail Guy",
       "url": "https://themetrorailguy.com/feed/",
       "defaultCategory": "infrastructure",
+      "tier": "reporting",
       "enabled": true
     },
     {
@@ -113,6 +128,7 @@
       "name": "The Hindu — Cities",
       "url": "https://www.thehindu.com/news/cities/feeder/default.rss",
       "defaultCategory": "infrastructure",
+      "tier": "reporting",
       "enabled": true
     },
     {
@@ -120,6 +136,7 @@
       "name": "NASA Science News",
       "url": "https://science.nasa.gov/feed/",
       "defaultCategory": "science-space",
+      "tier": "primary",
       "indiaKeywordRequired": true,
       "enabled": true
     }

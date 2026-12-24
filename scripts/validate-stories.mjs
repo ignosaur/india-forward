@@ -32,6 +32,7 @@ export const ALLOWED_CATEGORIES = new Set([
  *   featured?: boolean;
  *   sources?: StorySource[];
  *   politicsExceptionReason?: string;
+ *   singlePrimarySourceReason?: string;
  *   [key: string]: unknown;
  * }} StoryFrontmatter
  */
@@ -142,13 +143,27 @@ export function validateStoryContent(raw, blockedRegexes) {
     errors.push('Must provide at least 2 tags.');
   }
 
-  if (!Array.isArray(data.sources) || data.sources.length < 1) {
-    errors.push('Must cite at least 1 primary or reputable source.');
+  if (!Array.isArray(data.sources) || data.sources.length < 2) {
+    errors.push('Must cite at least 2 sources to corroborate factual claims.');
   } else {
+    const uniqueHosts = new Set();
+    const uniquePublishers = new Set();
     for (const src of data.sources) {
       if (!src.title || !src.publisher || !src.url || !/^https?:\/\//i.test(src.url)) {
         errors.push(`Invalid source entry (needs title, publisher, and http/https url): ${JSON.stringify(src)}`);
+      } else {
+        try {
+          uniqueHosts.add(new URL(src.url).hostname.toLowerCase().replace(/^www\./, ''));
+        } catch {
+          errors.push(`Invalid source URL: ${src.url}`);
+        }
+        uniquePublishers.add(src.publisher.trim().toLowerCase());
       }
+    }
+    if (!data.singlePrimarySourceReason && (uniqueHosts.size < 2 || uniquePublishers.size < 2)) {
+      errors.push(
+        'Must cite at least 2 independent sources (distinct publishers and domains). For official single-agency releases, add "singlePrimarySourceReason" to frontmatter.',
+      );
     }
   }
 
@@ -203,7 +218,58 @@ export async function validateStoriesDirectory({
   return { fileCount: files.length, failures };
 }
 
+async function probeUrl(url, timeoutMs = 10000) {
+  const headers = { 'User-Agent': 'IndiaForwardBot/1.0 (+https://github.com/ignosaur/india-forward)' };
+  for (const method of ['HEAD', 'GET']) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { method, signal: controller.signal, headers, redirect: 'follow' });
+      clearTimeout(timer);
+      if (method === 'HEAD' && (res.status === 403 || res.status === 405 || res.status === 501)) {
+        continue;
+      }
+      return { ok: res.status >= 200 && res.status < 400, status: res.status, finalUrl: res.url };
+    } catch (err) {
+      clearTimeout(timer);
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  return { ok: false, error: 'Unreachable' };
+}
+
+export async function checkStoryLinks(storiesDir = DEFAULT_STORIES_DIR, { concurrency = 6 } = {}) {
+  const files = (await fs.readdir(storiesDir)).filter((f) => f.endsWith('.md')).sort();
+  const entries = [];
+  for (const file of files) {
+    const raw = await fs.readFile(path.join(storiesDir, file), 'utf8');
+    const parsed = parseFrontmatter(raw);
+    for (const src of parsed?.data?.sources ?? []) {
+      if (src.url && /^https?:\/\//i.test(src.url)) {
+        entries.push({ file, url: src.url, publisher: src.publisher });
+      }
+    }
+  }
+
+  const broken = [];
+  const blocked = [];
+  for (let i = 0; i < entries.length; i += concurrency) {
+    const batch = entries.slice(i, i + concurrency);
+    const results = await Promise.all(batch.map(async (e) => ({ ...e, ...(await probeUrl(e.url)) })));
+    for (const r of results) {
+      if (r.ok) continue;
+      if (r.status === 403 || r.status === 429) {
+        blocked.push(r);
+      } else {
+        broken.push(r);
+      }
+    }
+  }
+  return { checkedCount: entries.length, broken, blocked };
+}
+
 async function main() {
+  const checkLinks = process.argv.includes('--check-links');
   const { fileCount, failures } = await validateStoriesDirectory();
 
   let errorCount = 0;
@@ -221,6 +287,29 @@ async function main() {
   }
 
   console.log(`PASS: Validated ${fileCount} curated stories (schema, citations, and non-political checks).`);
+
+  if (checkLinks) {
+    console.log('Checking external source URL reachability...');
+    const { checkedCount, broken, blocked } = await checkStoryLinks();
+    if (blocked.length > 0) {
+      console.warn(
+        `WARN: ${blocked.length} of ${checkedCount} source URL(s) returned 403/429 (automated check blocked; verify manually):`,
+      );
+      for (const b of blocked) {
+        console.warn(`  - ${b.file}: ${b.url} (${b.status})`);
+      }
+    }
+    if (broken.length > 0) {
+      console.error(`FAIL: ${broken.length} of ${checkedCount} source URL(s) are unreachable or broken:`);
+      for (const b of broken) {
+        console.error(`  - ${b.file}: ${b.url} (${b.status ?? b.error})`);
+      }
+      process.exit(1);
+    }
+    console.log(
+      `PASS: ${checkedCount - blocked.length}/${checkedCount} source URL(s) reachable (${blocked.length} blocked/manual-check, 0 broken).`,
+    );
+  }
 }
 
 const isDirectRun =

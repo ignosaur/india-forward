@@ -90,5 +90,23 @@
     "data centre",
     "data center"
   ],
+  "ingestExcludePatterns": [
+    "\\bphd\\s+admission(s)?\\b",
+    "\\badmission(s)?\\s+at\\b",
+    "\\bjob\\s+opening(s)?\\b",
+    "\\bvacanc(y|ies)\\b",
+    "\\bhiring\\b",
+    "\\bcall\\s+for\\s+(applications|papers|proposals)\\b",
+    "\\bfellowship(s)?\\s+20\\d{2}\\b",
+    "\\bwebinar(s)?\\b",
+    "\\bworkshop\\s+registration\\b",
+    "\\bdaily\\s+news\\s+wrap(-|\\s)?up\\b",
+    "\\breport\\s+card\\b",
+    "\\bhigh\\s+court\\s+seeks\\b",
+    "\\bsupreme\\s+court\\s+seeks\\b",
+    "\\bfiles\\s+ipo\\b"
+  ],
+  "maxAgeDays": 60,
+  "minDescriptionLength": 60,
   "minimumSignificanceScore": 7
 }

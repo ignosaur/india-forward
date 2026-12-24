@@ -9,6 +9,7 @@ region: "Pan-India"
 impactMetric: "23.66B / mo"
 impactLabel: "49% of global real-time payment volume"
 featured: false
+singlePrimarySourceReason: "Both citations are distinct official Press Information Bureau releases reporting verified ten-year UPI transaction milestones."
 sources:
   - title: "UPI Completes 10 Years of Digital Payments Revolution"
     publisher: "Press Information Bureau"

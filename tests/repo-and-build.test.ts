@@ -27,20 +27,23 @@ describe('repository content & config integrity', () => {
   });
 
   it('has valid curation/feeds.json and compilable curation/editorial-rules.json regexes', async () => {
+    const validTiers = new Set(['primary', 'reporting', 'discovery']);
     const feeds = JSON.parse(await fs.readFile(path.join(ROOT, 'curation', 'feeds.json'), 'utf8'));
     assert.ok(Array.isArray(feeds.feeds) && feeds.feeds.length > 0);
     for (const feed of feeds.feeds) {
       assert.equal(typeof feed.id, 'string');
       assert.equal(typeof feed.name, 'string');
       assert.match(feed.url, /^https:\/\//);
+      assert.ok(validTiers.has(feed.tier), `Invalid tier "${feed.tier}" for feed ${feed.id}`);
     }
 
     const rules = JSON.parse(
       await fs.readFile(path.join(ROOT, 'curation', 'editorial-rules.json'), 'utf8'),
     );
     assert.ok(Array.isArray(rules.blockedPatterns) && rules.blockedPatterns.length > 0);
+    assert.ok(Array.isArray(rules.ingestExcludePatterns) && rules.ingestExcludePatterns.length > 0);
     assert.ok(Array.isArray(rules.positiveSignals) && rules.positiveSignals.length > 0);
-    for (const pattern of rules.blockedPatterns) {
+    for (const pattern of [...rules.blockedPatterns, ...rules.ingestExcludePatterns]) {
       assert.doesNotThrow(() => new RegExp(pattern, 'i'));
     }
   });

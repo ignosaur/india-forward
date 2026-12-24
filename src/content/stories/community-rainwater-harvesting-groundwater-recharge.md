@@ -9,6 +9,7 @@ region: "Odisha"
 impactMetric: "448.52 BCM"
 impactLabel: "Annual groundwater recharge (+16.5 BCM since 2017)"
 featured: false
+singlePrimarySourceReason: "Both citations are distinct official Press Information Bureau releases reporting national groundwater recharge data from India International Water Week."
 sources:
   - title: "India International Water Week 2026: Community Water Conservation Progress"
     publisher: "Press Information Bureau"

@@ -13,6 +13,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ALLOWED_CATEGORIES } from './validate-stories.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -105,23 +106,94 @@ export function escapeYaml(str = '') {
   return String(str).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim();
 }
 
+const TRACKING_PARAMS = new Set(['fbclid', 'gclid', 'ref', 'mc_cid', 'mc_eid', 'ocid']);
+const TIER_PRIORITY = { primary: 3, reporting: 2, discovery: 1 };
+const TITLE_STOPWORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'into',
+  'over',
+  'under',
+  'that',
+  'this',
+  'how',
+  'why',
+  'its',
+  'his',
+  'her',
+  'are',
+  'was',
+  'were',
+  'has',
+  'have',
+  'new',
+  'says',
+  'india',
+  'indian',
+  'after',
+  'amid',
+  'more',
+  'will',
+]);
+
+export function canonicalizeUrl(rawUrl = '') {
+  const trimmed = String(rawUrl).trim();
+  try {
+    const parsed = new URL(trimmed);
+    parsed.hash = '';
+    parsed.hostname = parsed.hostname.toLowerCase();
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (key.toLowerCase().startsWith('utm_') || TRACKING_PARAMS.has(key.toLowerCase())) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    if (parsed.pathname.length > 1) {
+      parsed.pathname = parsed.pathname.replace(/\/+$/, '');
+    }
+    return parsed.toString();
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
 export function compileEditorialRules(rules) {
   return {
     blockedRegexes: rules.blockedPatterns.map((p) => new RegExp(p, 'i')),
+    ingestExcludeRegexes: (rules.ingestExcludePatterns ?? []).map((p) => new RegExp(p, 'i')),
     positiveRegexes: rules.positiveSignals.map(
       (w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'),
     ),
+    maxAgeDays: rules.maxAgeDays ?? Infinity,
+    minDescriptionLength: rules.minDescriptionLength ?? 0,
     minimumSignificanceScore: rules.minimumSignificanceScore ?? 7,
   };
 }
 
-export function screenCandidateItem(item, feed, compiledRules, existingUrls) {
-  const normalizedUrl = item.link.replace(/\/$/, '');
+export function screenCandidateItem(item, feed, compiledRules, existingUrls, nowMs = Date.now()) {
+  const normalizedUrl = canonicalizeUrl(item.link);
   if (existingUrls.has(normalizedUrl)) {
     return { accepted: false, reason: 'duplicate_url', signalHits: 0 };
   }
 
-  const text = `${item.title} ${item.description}`;
+  const description = (item.description || '').trim();
+  if (description.length < compiledRules.minDescriptionLength) {
+    return { accepted: false, reason: 'description_too_short', signalHits: 0 };
+  }
+
+  if (Number.isFinite(compiledRules.maxAgeDays) && item.pubDate) {
+    const publishedMs = Date.parse(item.pubDate);
+    if (!Number.isNaN(publishedMs)) {
+      const ageDays = (nowMs - publishedMs) / (1000 * 60 * 60 * 24);
+      if (ageDays > compiledRules.maxAgeDays) {
+        return { accepted: false, reason: 'stale_item', signalHits: 0 };
+      }
+    }
+  }
+
+  const text = `${item.title} ${description}`;
   if (feed.indiaKeywordRequired && !/\b(india|indian|isro|bharat)\b/i.test(text)) {
     return { accepted: false, reason: 'missing_india_keyword', signalHits: 0 };
   }
@@ -132,6 +204,12 @@ export function screenCandidateItem(item, feed, compiledRules, existingUrls) {
     return { accepted: false, reason: `blocked:${blocked.source}`, signalHits: 0 };
   }
 
+  // Non-story feed noise (admissions, hiring, webinars, wrap-ups) — intake only
+  const excluded = compiledRules.ingestExcludeRegexes.find((rx) => rx.test(text));
+  if (excluded) {
+    return { accepted: false, reason: `excluded:${excluded.source}`, signalHits: 0 };
+  }
+
   // Require at least one constructive progress signal
   const signalHits = compiledRules.positiveRegexes.filter((rx) => rx.test(text)).length;
   if (signalHits === 0) {
@@ -139,6 +217,77 @@ export function screenCandidateItem(item, feed, compiledRules, existingUrls) {
   }
 
   return { accepted: true, signalHits };
+}
+
+function titleTokens(title = '') {
+  return new Set(
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && !TITLE_STOPWORDS.has(t)),
+  );
+}
+
+function areTitlesSimilar(tokensA, tokensB) {
+  if (tokensA.size === 0 || tokensB.size === 0) return false;
+  let shared = 0;
+  for (const t of tokensA) {
+    if (tokensB.has(t)) shared++;
+  }
+  const union = tokensA.size + tokensB.size - shared;
+  const jaccard = union > 0 ? shared / union : 0;
+  return jaccard >= 0.6 || (shared >= 4 && shared / Math.min(tokensA.size, tokensB.size) >= 0.6);
+}
+
+export function groupCorroboratingCandidates(candidates) {
+  const groups = [];
+  for (const candidate of candidates) {
+    const tokens = titleTokens(candidate.title);
+    const canonUrl = canonicalizeUrl(candidate.link);
+    const match = groups.find((g) => areTitlesSimilar(g.tokens, tokens));
+
+    if (!match) {
+      groups.push({
+        tokens,
+        primary: { ...candidate, corroboratingSources: candidate.corroboratingSources ?? [] },
+        seenUrls: new Set([canonUrl]),
+        seenFeeds: new Set([candidate.feedId]),
+      });
+      continue;
+    }
+
+    if (match.seenUrls.has(canonUrl)) continue;
+    match.seenUrls.add(canonUrl);
+
+    const existingTier = TIER_PRIORITY[match.primary.tier] ?? 2;
+    const candidateTier = TIER_PRIORITY[candidate.tier] ?? 2;
+    const nextMaxHits = Math.max(match.primary.signalHits, candidate.signalHits);
+
+    if (candidateTier > existingTier && !match.seenFeeds.has(candidate.feedId)) {
+      const prev = match.primary;
+      const corroboratingSources = [
+        { title: prev.title, publisher: prev.feedName, url: prev.link, tier: prev.tier || 'reporting' },
+        ...prev.corroboratingSources,
+      ];
+      match.primary = {
+        ...candidate,
+        signalHits: nextMaxHits,
+        corroboratingSources,
+      };
+      match.seenFeeds.add(candidate.feedId);
+    } else if (!match.seenFeeds.has(candidate.feedId)) {
+      match.primary.signalHits = nextMaxHits;
+      match.primary.corroboratingSources.push({
+        title: candidate.title,
+        publisher: candidate.feedName,
+        url: candidate.link,
+        tier: candidate.tier || 'reporting',
+      });
+      match.seenFeeds.add(candidate.feedId);
+    }
+  }
+  return groups.map((g) => g.primary);
 }
 
 export function rankCandidatesBalanced(candidates) {
@@ -181,7 +330,7 @@ async function getExistingSourceUrls() {
       for (const file of files) {
         const content = await fs.readFile(path.join(dir, file), 'utf8');
         for (const match of content.matchAll(/url:\s*"?(https?:\/\/[^\s"]+)"?/g)) {
-          urls.add(match[1].replace(/\/$/, ''));
+          urls.add(canonicalizeUrl(match[1]));
         }
       }
     } catch {
@@ -191,18 +340,71 @@ async function getExistingSourceUrls() {
   return urls;
 }
 
+function optionalString(value, minLen, maxLen) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed.length < minLen || trimmed.length > maxLen) return null;
+  return trimmed;
+}
+
+export function validateAiEvaluation(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Gemini output is not a JSON object');
+  }
+  if (typeof raw.accept !== 'boolean') {
+    throw new Error('Gemini output missing boolean "accept"');
+  }
+  if (
+    typeof raw.significanceScore !== 'number' ||
+    !Number.isFinite(raw.significanceScore) ||
+    raw.significanceScore < 1 ||
+    raw.significanceScore > 10
+  ) {
+    throw new Error('Gemini output has invalid "significanceScore" (expected 1-10)');
+  }
+  if (!ALLOWED_CATEGORIES.has(raw.category)) {
+    throw new Error(`Gemini output has invalid category "${String(raw.category)}"`);
+  }
+  const reason = optionalString(raw.reason, 4, 320);
+  if (!reason) {
+    throw new Error('Gemini output missing valid "reason"');
+  }
+
+  const tags = Array.isArray(raw.tags)
+    ? raw.tags
+        .filter((t) => typeof t === 'string')
+        .map((t) => t.trim().toLowerCase())
+        .filter((t) => /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]?$/.test(t))
+        .slice(0, 7)
+    : [];
+
+  return {
+    accept: raw.accept,
+    significanceScore: raw.significanceScore,
+    reason,
+    category: raw.category,
+    region: optionalString(raw.region, 2, 80),
+    summary: optionalString(raw.summary, 40, 360),
+    whyItMatters: optionalString(raw.whyItMatters, 40, 460),
+    impactMetric: optionalString(raw.impactMetric, 2, 48),
+    impactLabel: optionalString(raw.impactLabel, 2, 64),
+    tags: tags.length >= 2 ? tags : null,
+  };
+}
+
 async function evaluateWithGemini(candidate, apiKey) {
   const prompt = `You are an editorial screener for "India Forward", a strictly non-political site highlighting verified scientific, technological, humanitarian, climate, infrastructure, and cultural progress in India.
 
 Evaluate this candidate article and return ONLY valid JSON:
 Title: ${candidate.title}
-Source: ${candidate.feedName}
+Source: ${candidate.feedName} (trust tier: ${candidate.tier || 'reporting'})
 URL: ${candidate.link}
 Excerpt: ${candidate.description.slice(0, 900)}
 
-Rules:
-- REJECT (accept: false) partisan politics, elections, ministerial rhetoric without concrete measurable outcomes, crime, outrage, PR fluff, or non-India stories.
+Strict Grounding & Editorial Rules:
+- REJECT (accept: false) partisan politics, elections, ministerial rhetoric without concrete measurable outcomes, crime, outrage, PR fluff, admissions/job postings, court notices, funding/IPO news without public-good breakthroughs, or non-India stories.
 - ACCEPT (accept: true) only tangible, verifiable positive progress, innovation, humanitarian impact, ecological recovery, or civic advancement in or involving India.
+- NEVER invent, estimate, or extrapolate numbers, metrics, dates, or regions that are NOT explicitly stated in the Title or Excerpt above. If a field cannot be supported directly by the excerpt, return null for that field.
 - Categories must be one of: technology, science-space, humanitarian, climate, infrastructure, culture-society.
 
 Return JSON with exact keys:
@@ -211,11 +413,11 @@ Return JSON with exact keys:
   "significanceScore": number (1-10),
   "reason": string,
   "category": string,
-  "region": string (Indian state/UT or "Pan-India"),
-  "summary": string (60-240 chars, neutral journalistic tone),
-  "whyItMatters": string (60-320 chars, concrete human or societal impact),
-  "impactMetric": string (short scannable stat, max 30 chars),
-  "impactLabel": string (short label for stat, max 50 chars),
+  "region": string | null (Indian state/UT or "Pan-India" only if clear from excerpt, else null),
+  "summary": string | null (60-240 chars, neutral journalistic tone, strictly from excerpt),
+  "whyItMatters": string | null (60-320 chars, concrete human or societal impact),
+  "impactMetric": string | null (short stat ONLY if explicitly stated in excerpt, max 30 chars, else null),
+  "impactLabel": string | null (short label for stated stat, max 50 chars, else null),
   "tags": string[] (3-5 lowercase hyphenated tags)
 }`;
 
@@ -226,7 +428,7 @@ Return JSON with exact keys:
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.2,
+        temperature: 0.1,
         responseMimeType: 'application/json',
       },
     }),
@@ -238,7 +440,7 @@ Return JSON with exact keys:
   const json = await res.json();
   const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error('Empty Gemini response');
-  return JSON.parse(text);
+  return validateAiEvaluation(JSON.parse(text));
 }
 
 export function buildDraftMarkdown(candidate, ai) {
@@ -249,7 +451,7 @@ export function buildDraftMarkdown(candidate, ai) {
   const isoDate = dateObj.toISOString().slice(0, 10);
 
   const category = ai?.category || candidate.defaultCategory || 'technology';
-  const region = ai?.region || 'Pan-India';
+  const region = ai ? ai.region || 'TODO: Region' : 'Pan-India';
   const summary =
     ai?.summary ||
     (candidate.description.length >= 60
@@ -263,6 +465,26 @@ export function buildDraftMarkdown(candidate, ai) {
   const tags =
     Array.isArray(ai?.tags) && ai.tags.length >= 2 ? ai.tags : [category, 'india-progress'];
 
+  const allSources = [
+    { title: candidate.title, publisher: candidate.feedName, url: candidate.link },
+    ...(candidate.corroboratingSources ?? []).map((s) => ({
+      title: s.title,
+      publisher: s.publisher,
+      url: s.url,
+    })),
+  ];
+  const sourcesYaml = allSources
+    .map(
+      (s) =>
+        `  - title: "${escapeYaml(s.title)}"\n    publisher: "${escapeYaml(s.publisher)}"\n    url: "${escapeYaml(s.url)}"`,
+    )
+    .join('\n');
+  const tierLabel = candidate.tier || 'reporting';
+  const corroborationNote =
+    allSources.length >= 2
+      ? `[x] Auto-corroborated across ${allSources.length} sources (verify independence & factual agreement)`
+      : '[ ] Add at least 1 independent corroborating source (or singlePrimarySourceReason for official releases)';
+
   return `---
 title: "${escapeYaml(candidate.title)}"
 summary: "${escapeYaml(summary)}"
@@ -275,14 +497,14 @@ impactMetric: "${escapeYaml(impactMetric)}"
 impactLabel: "${escapeYaml(impactLabel)}"
 featured: false
 sources:
-  - title: "${escapeYaml(candidate.title)}"
-    publisher: "${escapeYaml(candidate.feedName)}"
-    url: "${escapeYaml(candidate.link)}"
+${sourcesYaml}
 ---
 
 <!--
   HUMAN REVIEW CHECKLIST (remove before running npm run promote):
-  [ ] Verified factual claims against at least one primary or reputable secondary source
+  Source tier: ${tierLabel} (primary = official/peer-reviewed, reporting = newsroom, discovery = curated feature)
+  ${corroborationNote}
+  [ ] Verified every factual claim, metric, and region against primary or reputable independent sources
   [ ] Confirmed strictly non-political (or documented politicsExceptionReason in frontmatter)
   [ ] Replaced any TODO placeholders and refined narrative in neutral, clear prose
   ${ai ? `[x] AI Pre-screened (score ${ai.significanceScore}/10): ${ai.reason}` : '[ ] Heuristic pre-screen only (no AI key configured)'}
@@ -338,6 +560,7 @@ async function main() {
           ...item,
           feedId: feed.id,
           feedName: feed.name,
+          tier: feed.tier || 'reporting',
           defaultCategory: feed.defaultCategory,
           signalHits: screening.signalHits,
         });
@@ -347,8 +570,12 @@ async function main() {
     }
   }
 
-  const rankedCandidates = rankCandidatesBalanced(candidates);
-  console.log(`Stage 1 deterministic filter passed ${rankedCandidates.length} candidate(s).`);
+  const groupedCandidates = groupCorroboratingCandidates(candidates);
+  const mergedCount = candidates.length - groupedCandidates.length;
+  const rankedCandidates = rankCandidatesBalanced(groupedCandidates);
+  console.log(
+    `Stage 1 deterministic filter passed ${candidates.length} candidate(s) (${groupedCandidates.length} unique stories${mergedCount > 0 ? `, ${mergedCount} merged as corroborating sources` : ''}).`,
+  );
 
   if (!dryRun) {
     await fs.mkdir(DRAFTS_DIR, { recursive: true });
@@ -372,7 +599,9 @@ async function main() {
           continue;
         }
       } catch (err) {
-        console.warn(`WARN: AI screening failed for "${candidate.title}": ${err.message}`);
+        // Fail closed when AI screening is enabled so unvetted drafts cannot slip through
+        console.warn(`SKIP (AI error — failing closed): "${candidate.title}": ${err.message}`);
+        continue;
       }
     }
 
@@ -381,8 +610,9 @@ async function main() {
     const draftPath = path.join(DRAFTS_DIR, filename);
 
     if (dryRun) {
+      const sourceCount = 1 + (candidate.corroboratingSources?.length ?? 0);
       console.log(
-        `[DRY RUN] Would create draft: curation/drafts/${filename} (pillar: ${candidate.defaultCategory}, signals: ${candidate.signalHits})`,
+        `[DRY RUN] Would create draft: curation/drafts/${filename} (pillar: ${candidate.defaultCategory}, tier: ${candidate.tier}, sources: ${sourceCount}, signals: ${candidate.signalHits})`,
       );
     } else {
       const md = buildDraftMarkdown(candidate, aiResult);

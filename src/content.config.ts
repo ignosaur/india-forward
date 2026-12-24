@@ -23,9 +23,10 @@ const stories = defineCollection({
     impactMetric: z.string().min(2).max(48),
     impactLabel: z.string().min(2).max(64),
     featured: z.boolean().default(false),
-    sources: z.array(sourceSchema).min(1),
+    sources: z.array(sourceSchema).min(2),
     editorialNote: z.string().max(320).optional(),
     politicsExceptionReason: z.string().max(320).optional(),
+    singlePrimarySourceReason: z.string().max(320).optional(),
   }),
 });
 

@@ -10,11 +10,14 @@ import {
 } from '../scripts/validate-stories.mjs';
 import {
   buildDraftMarkdown,
+  canonicalizeUrl,
   compileEditorialRules,
   decodeXmlEntities,
+  groupCorroboratingCandidates,
   parseRssOrAtom,
   rankCandidatesBalanced,
   screenCandidateItem,
+  validateAiEvaluation,
 } from '../scripts/ingest-feeds.mjs';
 import {
   preparePromotedDraft,
@@ -35,12 +38,23 @@ function makeStory(overrides: {
   impactMetric?: string;
   impactLabel?: string;
   sourceUrl?: string;
+  secondSourceUrl?: string;
+  secondSourcePublisher?: string;
+  includeSecondSource?: boolean;
   politicsExceptionReason?: string;
+  singlePrimarySourceReason?: string;
   body?: string;
 } = {}): string {
   const exceptionLine = overrides.politicsExceptionReason
     ? `politicsExceptionReason: "${overrides.politicsExceptionReason}"\n`
     : '';
+  const singleSourceLine = overrides.singlePrimarySourceReason
+    ? `singlePrimarySourceReason: "${overrides.singlePrimarySourceReason}"\n`
+    : '';
+  const secondSource =
+    overrides.includeSecondSource === false
+      ? ''
+      : `\n  - title: "Independent Verification Report"\n    publisher: "${overrides.secondSourcePublisher ?? 'National Science Desk'}"\n    url: "${overrides.secondSourceUrl ?? 'https://news.example.net/microgrid-verified'}"`;
   return `---
 title: "${overrides.title ?? 'Clean Solar Microgrids Reach 200 Rural Villages'}"
 summary: "${overrides.summary ?? 'Community-owned solar microgrids brought reliable daytime power to 200 remote villages in 2026.'}"
@@ -52,10 +66,10 @@ region: "${overrides.region ?? 'Odisha'}"
 impactMetric: "${overrides.impactMetric ?? '200 Villages'}"
 impactLabel: "${overrides.impactLabel ?? 'Solar microgrids operational'}"
 featured: false
-${exceptionLine}sources:
+${exceptionLine}${singleSourceLine}sources:
   - title: "Microgrid Impact Study"
     publisher: "Example Science"
-    url: "${overrides.sourceUrl ?? 'https://example.org/microgrid-study'}"
+    url: "${overrides.sourceUrl ?? 'https://example.org/microgrid-study'}"${secondSource}
 ---
 
 ${overrides.body ?? SAMPLE_BODY}
@@ -71,8 +85,28 @@ describe('validate-stories helpers', () => {
     assert.ok(parsed);
     assert.equal(parsed.data.category, 'climate');
     assert.deepEqual(parsed.data.tags, ['solar', 'rural']);
-    assert.equal(parsed.data.sources?.length, 1);
+    assert.equal(parsed.data.sources?.length, 2);
     assert.deepEqual(validateStoryContent(raw, blocked), []);
+  });
+
+  it('requires at least 2 independent sources unless singlePrimarySourceReason is set', () => {
+    const oneSource = makeStory({ includeSecondSource: false });
+    assert.ok(validateStoryContent(oneSource, blocked).some((e) => e.includes('at least 2 sources')));
+
+    const samePublisher = makeStory({
+      secondSourceUrl: 'https://example.org/follow-up',
+      secondSourcePublisher: 'Example Science',
+    });
+    assert.ok(
+      validateStoryContent(samePublisher, blocked).some((e) => e.includes('independent sources')),
+    );
+
+    const exempted = makeStory({
+      secondSourceUrl: 'https://example.org/follow-up',
+      secondSourcePublisher: 'Example Science',
+      singlePrimarySourceReason: 'Both links are distinct official agency releases.',
+    });
+    assert.deepEqual(validateStoryContent(exempted, blocked), []);
   });
 
   it('rejects missing fields, invalid category, invalid source URL, and short body', () => {
@@ -237,6 +271,138 @@ describe('ingest-feeds helpers', () => {
     assert.equal(passed.signalHits, 4);
   });
 
+  it('canonicalizes URLs and groups corroborating cross-feed candidates by title', () => {
+    assert.equal(
+      canonicalizeUrl('https://WWW.Example.ORG/story/?utm_source=rss&id=42&fbclid=abc#top'),
+      'https://www.example.org/story?id=42',
+    );
+
+    const grouped = groupCorroboratingCandidates([
+      {
+        title: 'Surat Metro Phase 1 Records Final Tunnel Breakthrough',
+        link: 'https://blog.example.org/surat-metro?utm_source=rss',
+        feedId: 'feed-discovery',
+        feedName: 'Discovery Outlet',
+        tier: 'discovery',
+        defaultCategory: 'infrastructure',
+        signalHits: 2,
+      },
+      {
+        title: 'Surat Metro Phase 1 Records Final Tunnel Breakthrough Today',
+        link: 'https://news.example.net/surat-metro-tunnel',
+        feedId: 'feed-primary',
+        feedName: 'Primary Engineering',
+        tier: 'primary',
+        defaultCategory: 'infrastructure',
+        signalHits: 3,
+      },
+    ]);
+
+    assert.equal(grouped.length, 1);
+    assert.equal(grouped[0].tier, 'primary');
+    assert.equal(grouped[0].feedName, 'Primary Engineering');
+    assert.equal(grouped[0].corroboratingSources.length, 1);
+    assert.equal(grouped[0].corroboratingSources[0].publisher, 'Discovery Outlet');
+    assert.equal(grouped[0].signalHits, 3);
+  });
+
+  it('rejects excluded noise, stale items, short excerpts, and canonical duplicate URLs', () => {
+    const strictRules = compileEditorialRules({
+      blockedPatterns: ['\\belection(s)?\\b'],
+      ingestExcludePatterns: ['\\bphd\\s+admission(s)?\\b'],
+      positiveSignals: ['iit', 'solar'],
+      maxAgeDays: 30,
+      minDescriptionLength: 40,
+      minimumSignificanceScore: 7,
+    });
+    const nowMs = Date.parse('2026-12-24T00:00:00Z');
+    const existing = new Set(['https://example.org/existing']);
+    const feed = { indiaKeywordRequired: false };
+
+    assert.equal(
+      screenCandidateItem(
+        {
+          title: 'Solar update',
+          description: 'A long enough description about solar expansion in India.',
+          link: 'https://example.org/existing/?utm_source=rss',
+          pubDate: '2026-12-20T00:00:00Z',
+        },
+        feed,
+        strictRules,
+        existing,
+        nowMs,
+      ).reason,
+      'duplicate_url',
+    );
+    assert.equal(
+      screenCandidateItem(
+        {
+          title: 'Solar win',
+          description: 'Too short.',
+          link: 'https://example.org/short',
+          pubDate: '2026-12-20T00:00:00Z',
+        },
+        feed,
+        strictRules,
+        existing,
+        nowMs,
+      ).reason,
+      'description_too_short',
+    );
+    assert.equal(
+      screenCandidateItem(
+        {
+          title: 'Solar win',
+          description: 'A detailed description of an old solar project announcement.',
+          link: 'https://example.org/old',
+          pubDate: '2026-09-01T00:00:00Z',
+        },
+        feed,
+        strictRules,
+        existing,
+        nowMs,
+      ).reason,
+      'stale_item',
+    );
+    assert.ok(
+      screenCandidateItem(
+        {
+          title: 'PhD Admission at IIT Kharagpur',
+          description: 'Applications are invited for the upcoming PhD admission cycle at IIT.',
+          link: 'https://example.org/phd',
+          pubDate: '2026-12-20T00:00:00Z',
+        },
+        feed,
+        strictRules,
+        existing,
+        nowMs,
+      ).reason?.startsWith('excluded:'),
+    );
+  });
+
+  it('validates Gemini evaluation payloads and nulls unsupported optional fields', () => {
+    assert.throws(() => validateAiEvaluation({ accept: true, significanceScore: 8, category: 'politics', reason: 'Bad category' }));
+    assert.throws(() => validateAiEvaluation({ accept: true, significanceScore: 12, category: 'climate', reason: 'Out of range' }));
+
+    const checked = validateAiEvaluation({
+      accept: true,
+      significanceScore: 8,
+      reason: 'Measurable clean energy expansion.',
+      category: 'climate',
+      region: null,
+      summary: 'A verified solar manufacturing expansion reached operational status in 2026.',
+      whyItMatters: 'Short',
+      impactMetric: '2 GW',
+      impactLabel: null,
+      tags: ['Solar', 'BAD TAG!', 'energy'],
+    });
+    assert.equal(checked.region, null);
+    assert.equal(checked.whyItMatters, null);
+    assert.equal(checked.impactMetric, '2 GW');
+    assert.equal(checked.impactLabel, null);
+    assert.deepEqual(checked.tags, ['solar', 'energy']);
+  });
+
   it('builds draft markdown with YAML escaping and optional AI metadata', () => {
     const candidate = {
       title: 'India\'s "Green" Grid Milestone',
@@ -244,13 +410,20 @@ describe('ingest-feeds helpers', () => {
       description: 'Renewable output hit a record high in Q3 2026 across multiple states.',
       pubDate: '2026-10-12T00:00:00Z',
       feedName: 'Science Desk',
+      tier: 'primary',
       defaultCategory: 'climate',
+      corroboratingSources: [
+        { title: 'Grid Output Rises', publisher: 'Energy Wire', url: 'https://wire.example.net/grid' },
+      ],
     };
 
     const withoutAi = buildDraftMarkdown(candidate, null);
     assert.ok(withoutAi.includes('title: "India\'s \\"Green\\" Grid Milestone"'));
     assert.ok(withoutAi.includes('TODO (Editor):'));
     assert.ok(withoutAi.includes('HUMAN REVIEW CHECKLIST'));
+    assert.ok(withoutAi.includes('Source tier: primary'));
+    assert.ok(withoutAi.includes('Auto-corroborated across 2 sources'));
+    assert.ok(withoutAi.includes('publisher: "Energy Wire"'));
 
     const withAi = buildDraftMarkdown(candidate, {
       significanceScore: 9,

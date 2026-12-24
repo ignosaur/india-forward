@@ -9,6 +9,7 @@ region: "Karnataka"
 impactMetric: "4th Nation"
 impactLabel: "Autonomous orbital docking & power transfer"
 featured: false
+singlePrimarySourceReason: "Both citations are distinct official ISRO mission updates covering SpaDeX docking, power transfer, and undocking telemetry."
 sources:
   - title: "SPADEX Mission: Successful Demonstration of Second Docking and Power Transfer"
     publisher: "ISRO"
