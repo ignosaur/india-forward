@@ -9,7 +9,7 @@
 - **Search & Filters:** Instant client-side full-text search + category, state/region, timeframe, and tag filtering on `/explore/` with bi-directional URL query sync (`?q=&category=&region=&timeframe=&tag=&sort=`) and a build-time `/search-index.json`
 - **Syndication:** RSS 2.0 feed at `/rss.xml` and XML sitemap at `/sitemap-index.xml`
 - **Curation Pipeline:** Human-in-the-loop RSS + optional Gemini AI intake (`scripts/ingest-feeds.mjs`) with deterministic anti-politics filtering (`curation/editorial-rules.json`) and weekly PR automation (`.github/workflows/intake-drafts.yml`)
-- **Hosting:** Ready for Cloudflare Workers static assets (`wrangler.jsonc`, `public/_headers`) or any static CDN
+- **Hosting:** Deployed to Cloudflare Pages at `https://india-forward.pages.dev` (`wrangler.jsonc`, `public/_headers`)
 
 ## Quick Start
 
