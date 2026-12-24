@@ -5,6 +5,7 @@ import CategoryBadge from '../../components/CategoryBadge.astro';
 import StoryCard from '../../components/StoryCard.astro';
 import { getCategoryMeta } from '../../lib/categories';
 import { estimateReadingMinutes, formatDisplayDate, stripMarkdown } from '../../lib/format';
+import { SUPPORT_LABEL, SUPPORT_URL } from '../../lib/site';
 import { getSortedStories } from '../../lib/stories';
 
 export async function getStaticPaths() {
@@ -163,6 +164,45 @@ const related = allStories
         ))}
       </ul>
     </section>
+
+    <!-- Reader Support Card -->
+    <aside
+      aria-label="Support India Forward"
+      class="mt-6 bg-saffron-soft/75 border border-[#F0CFAF] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5"
+    >
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9A4B10]">
+          Independent Reader Support
+        </p>
+        <h2 class="font-editorial text-xl font-semibold text-ink">
+          Keep India Forward independent
+        </h2>
+        <p class="text-sm text-[#5A3A20] leading-relaxed max-w-xl">
+          No ads, no paywalls, no outrage cycle. If this dispatch added something good to your day,
+          consider buying me a coffee.
+        </p>
+      </div>
+
+      <div class="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0">
+        <a
+          href={SUPPORT_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#A84E10] hover:bg-[#8C410D] text-white text-sm font-semibold transition-colors shadow-xs whitespace-nowrap"
+        >
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 2v2" />
+            <path d="M14 2v2" />
+            <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
+            <path d="M6 2v2" />
+          </svg>
+          {SUPPORT_LABEL}
+        </a>
+        <p class="text-[11px] text-[#7A5030] text-center sm:text-right">
+          Razorpay · UPI, cards &amp; netbanking
+        </p>
+      </div>
+    </aside>
   </article>
 
   <!-- Related Dispatches -->
