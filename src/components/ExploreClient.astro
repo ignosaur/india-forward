@@ -198,6 +198,7 @@ const categoryStyles = Object.fromEntries(
     filterAndSortDocuments,
     getLatestReferenceMs,
     parseQueryState,
+    safeStoryUrl,
     serializeQueryState,
     type CategoryStyle,
     type SearchDocument,
@@ -365,7 +366,7 @@ const categoryStyles = Object.fromEntries(
             </div>
 
             <h2 class="font-editorial text-xl font-semibold text-ink group-hover:text-teal transition-colors leading-snug mb-2.5">
-              <a href="${escapeHtml(doc.url)}">${escapeHtml(doc.title)}</a>
+              <a href="${escapeHtml(safeStoryUrl(doc.url))}">${escapeHtml(doc.title)}</a>
             </h2>
 
             <p class="text-sm text-ink-muted leading-relaxed mb-4">
@@ -387,7 +388,7 @@ const categoryStyles = Object.fromEntries(
               </span>
             </div>
 
-            <a href="${escapeHtml(doc.url)}" class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:text-teal-dark shrink-0">
+            <a href="${escapeHtml(safeStoryUrl(doc.url))}" class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:text-teal-dark shrink-0">
               Read (${doc.readingMinutes}m)
               <span aria-hidden="true">→</span>
             </a>

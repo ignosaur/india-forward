@@ -20,6 +20,7 @@ export function estimateReadingMinutes(text: string): number {
 
 export function stripMarkdown(markdown: string): string {
   return markdown
+    .replace(/<[^>]+>/g, ' ') // never republish raw HTML (e.g. via search-index bodyText)
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/[*_`>~]/g, '')

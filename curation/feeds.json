@@ -18,7 +18,7 @@
     {
       "id": "indiabioscience",
       "name": "IndiaBioscience",
-      "url": "https://indiabioscience.org/feeds/news.rss",
+      "url": "https://indiabioscience.org/feed",
       "defaultCategory": "science-space",
       "enabled": true
     },
@@ -27,6 +27,92 @@
       "name": "Down To Earth — Science & Environment",
       "url": "https://www.downtoearth.org.in/rss/environment",
       "defaultCategory": "climate",
+      "enabled": false
+    },
+    {
+      "id": "the-hindu-environment",
+      "name": "The Hindu — Energy & Environment",
+      "url": "https://www.thehindu.com/sci-tech/energy-and-environment/feeder/default.rss",
+      "defaultCategory": "climate",
+      "enabled": true
+    },
+    {
+      "id": "et-energy",
+      "name": "ETEnergyworld",
+      "url": "https://energy.economictimes.indiatimes.com/rss/topstories",
+      "defaultCategory": "climate",
+      "enabled": true
+    },
+    {
+      "id": "research-matters",
+      "name": "Research Matters (IISc)",
+      "url": "https://researchmatters.in/feed",
+      "defaultCategory": "science-space",
+      "enabled": true
+    },
+    {
+      "id": "nature-india",
+      "name": "Nature India",
+      "url": "https://www.nature.com/natindia.rss",
+      "defaultCategory": "science-space",
+      "enabled": true
+    },
+    {
+      "id": "inc42",
+      "name": "Inc42",
+      "url": "https://inc42.com/feed/",
+      "defaultCategory": "technology",
+      "enabled": false
+    },
+    {
+      "id": "analytics-india-mag",
+      "name": "Analytics India Magazine",
+      "url": "https://analyticsindiamag.com/feed/",
+      "defaultCategory": "technology",
+      "indiaKeywordRequired": true,
+      "enabled": true
+    },
+    {
+      "id": "the-hindu-tech",
+      "name": "The Hindu — Technology",
+      "url": "https://www.thehindu.com/sci-tech/technology/feeder/default.rss",
+      "defaultCategory": "technology",
+      "indiaKeywordRequired": true,
+      "enabled": true
+    },
+    {
+      "id": "india-development-review",
+      "name": "India Development Review",
+      "url": "https://idronline.org/feed/",
+      "defaultCategory": "humanitarian",
+      "enabled": true
+    },
+    {
+      "id": "the-hindu-health",
+      "name": "The Hindu — Health",
+      "url": "https://www.thehindu.com/sci-tech/health/feeder/default.rss",
+      "defaultCategory": "humanitarian",
+      "enabled": true
+    },
+    {
+      "id": "the-heritage-lab",
+      "name": "The Heritage Lab",
+      "url": "https://www.theheritagelab.in/feed/",
+      "defaultCategory": "culture-society",
+      "enabled": true
+    },
+    {
+      "id": "the-metro-rail-guy",
+      "name": "The Metro Rail Guy",
+      "url": "https://themetrorailguy.com/feed/",
+      "defaultCategory": "infrastructure",
+      "enabled": true
+    },
+    {
+      "id": "the-hindu-cities",
+      "name": "The Hindu — Cities",
+      "url": "https://www.thehindu.com/news/cities/feeder/default.rss",
+      "defaultCategory": "infrastructure",
       "enabled": true
     },
     {

@@ -6,7 +6,8 @@ import { CATEGORY_IDS } from './lib/categories';
 const sourceSchema = z.object({
   title: z.string().min(3),
   publisher: z.string().min(2),
-  url: z.url(),
+  // z.url() alone accepts javascript:/data: — only http(s) may become a rendered href
+  url: z.url().refine((u) => /^https?:\/\//i.test(u), 'Source URL must be http(s)'),
 });
 
 const stories = defineCollection({

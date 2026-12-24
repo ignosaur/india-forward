@@ -152,6 +152,14 @@ export function validateStoryContent(raw, blockedRegexes) {
     }
   }
 
+  // Body is rendered as HTML by Astro (<Content />): raw HTML / unsafe link schemes = stored XSS
+  const hasRawHtml = /<\/?[a-z][^>]*>/i.test(body);
+  const hasUnsafeMarkdownScheme =
+    /(?:\]\s*\(\s*<?|^\s*\[[^\]]+\]:\s*<?)(?:javascript|vbscript|data)\s*:/im.test(body);
+  if (hasRawHtml || hasUnsafeMarkdownScheme) {
+    errors.push('Story body contains raw HTML or an unsafe URL scheme (javascript:/data:/vbscript:).');
+  }
+
   if (body.length < 150) {
     errors.push('Story body is too short (must be at least 150 characters).');
   }

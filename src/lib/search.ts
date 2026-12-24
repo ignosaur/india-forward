@@ -63,6 +63,11 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** escapeHtml does not stop javascript:/data: hrefs — only allow local story paths. */
+export function safeStoryUrl(url: string): string {
+  return /^\/stories\/[A-Za-z0-9\-/]*$/.test(url) ? url : '#';
+}
+
 export function serializeSafeJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }

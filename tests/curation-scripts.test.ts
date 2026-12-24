@@ -13,6 +13,7 @@ import {
   compileEditorialRules,
   decodeXmlEntities,
   parseRssOrAtom,
+  rankCandidatesBalanced,
   screenCandidateItem,
 } from '../scripts/ingest-feeds.mjs';
 import {
@@ -92,6 +93,24 @@ describe('validate-stories helpers', () => {
     assert.ok(errors.some((e) => e.includes('too short')));
   });
 
+  it('rejects raw HTML and unsafe URL schemes in the body (stored-XSS vectors)', () => {
+    for (const body of [
+      `${SAMPLE_BODY} <script>alert(1)</script>`,
+      `${SAMPLE_BODY} <img src=x onerror=alert(1)>`,
+      `${SAMPLE_BODY} [click](javascript:alert(1))`,
+      `${SAMPLE_BODY} ![pic](data:image/svg+xml,<svg/>)`,
+      `${SAMPLE_BODY}\n\n[ref]: vbscript:msgbox(1)`,
+      `${SAMPLE_BODY} <javascript:alert(1)>`,
+    ]) {
+      const errors = validateStoryContent(makeStory({ body }), blocked);
+      assert.ok(errors.some((e) => e.includes('raw HTML or an unsafe URL')), body);
+    }
+
+    // Ordinary prose mentioning "data:" must not trigger a false positive
+    const proseWithData = `${SAMPLE_BODY} Key data: 180 GW of installed solar capacity.`;
+    assert.deepEqual(validateStoryContent(makeStory({ body: proseWithData }), blocked), []);
+  });
+
   it('blocks partisan/election language unless politicsExceptionReason is provided', () => {
     const political = makeStory({
       title: 'Local election rally promises new solar parks',
@@ -114,10 +133,27 @@ describe('ingest-feeds helpers', () => {
     minimumSignificanceScore: 7,
   });
 
-  it('decodes XML entities and strips HTML tags', () => {
+  it('decodes XML entities including numeric/hex entities and strips HTML tags', () => {
     assert.equal(
-      decodeXmlEntities('<![CDATA[<p>India&#8217;s &amp; <b>ISRO</b> &quot;Milestone&quot;</p>]]>'),
-      `India's & ISRO "Milestone"`,
+      decodeXmlEntities(
+        '<![CDATA[<p>India&#8217;s &amp; libraries &#038; <b>ISRO</b>&#x2014;&quot;Milestone&quot;&nbsp;it&apos;s</p>]]>',
+      ),
+      `India's & libraries & ISRO —"Milestone" it's`,
+    );
+  });
+
+  it('ranks candidates round-robin across pillars while prioritizing stronger signals', () => {
+    const ranked = rankCandidatesBalanced([
+      { title: 'H1', defaultCategory: 'humanitarian', signalHits: 6 },
+      { title: 'H2', defaultCategory: 'humanitarian', signalHits: 5 },
+      { title: 'H3', defaultCategory: 'humanitarian', signalHits: 4 },
+      { title: 'T1', defaultCategory: 'technology', signalHits: 2 },
+      { title: 'S1', defaultCategory: 'science-space', signalHits: 3 },
+      { title: 'S2', defaultCategory: 'science-space', signalHits: 1 },
+    ]);
+    assert.deepEqual(
+      ranked.map((c) => c.title),
+      ['H1', 'S1', 'T1', 'H2', 'S2', 'H3'],
     );
   });
 

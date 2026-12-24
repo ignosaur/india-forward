@@ -7,6 +7,7 @@ import {
   getLatestReferenceMs,
   matchesTimeframe,
   parseQueryState,
+  safeStoryUrl,
   scoreSearch,
   serializeQueryState,
   serializeSafeJson,
@@ -53,6 +54,16 @@ describe('escaping & safe JSON serialization', () => {
     assert.ok(!serialized.includes('</script>'));
     assert.ok(serialized.includes('\\u003c/script>'));
     assert.deepEqual(JSON.parse(serialized), payload);
+  });
+});
+
+describe('safeStoryUrl', () => {
+  it('allows local story paths, blocks script/data/protocol-relative URLs', () => {
+    assert.equal(safeStoryUrl('/stories/abc-123/'), '/stories/abc-123/');
+    assert.equal(safeStoryUrl('javascript:alert(1)'), '#');
+    assert.equal(safeStoryUrl('data:text/html,<script>1</script>'), '#');
+    assert.equal(safeStoryUrl('//evil.example/phish'), '#');
+    assert.equal(safeStoryUrl('https://evil.example/phish'), '#');
   });
 });
 

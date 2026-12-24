@@ -21,20 +21,34 @@ const RULES_PATH = path.join(ROOT, 'curation', 'editorial-rules.json');
 const STORIES_DIR = path.join(ROOT, 'src', 'content', 'stories');
 const DRAFTS_DIR = path.join(ROOT, 'curation', 'drafts');
 
+const NAMED_XML_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+const NORMALIZED_CHAR_CODES = {
+  8216: "'",
+  8217: "'",
+  8220: '"',
+  8221: '"',
+};
+
 export function decodeXmlEntities(str = '') {
   return str
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#8217;/g, "'")
-    .replace(/&#8216;/g, "'")
-    .replace(/&#8220;/g, '"')
-    .replace(/&#8221;/g, '"')
-    .replace(/&#8211;/g, '–')
-    .replace(/&#8212;/g, '—')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
+      if (entity[0] === '#') {
+        const isHex = entity[1] === 'x' || entity[1] === 'X';
+        const cp = Number.parseInt(entity.slice(isHex ? 2 : 1), isHex ? 16 : 10);
+        if (Object.hasOwn(NORMALIZED_CHAR_CODES, cp)) return NORMALIZED_CHAR_CODES[cp];
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      }
+      return NAMED_XML_ENTITIES[entity.toLowerCase()] ?? match;
+    })
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -127,6 +141,38 @@ export function screenCandidateItem(item, feed, compiledRules, existingUrls) {
   return { accepted: true, signalHits };
 }
 
+export function rankCandidatesBalanced(candidates) {
+  const buckets = new Map();
+  for (const candidate of candidates) {
+    const key = candidate.defaultCategory || 'other';
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(candidate);
+  }
+
+  for (const list of buckets.values()) {
+    list.sort((a, b) => b.signalHits - a.signalHits);
+  }
+
+  const orderedPillars = Array.from(buckets.entries())
+    .sort((a, b) => b[1][0].signalHits - a[1][0].signalHits || a[0].localeCompare(b[0]))
+    .map(([, list]) => list);
+
+  const balanced = [];
+  let round = 0;
+  let added = true;
+  while (added) {
+    added = false;
+    for (const list of orderedPillars) {
+      if (round < list.length) {
+        balanced.push(list[round]);
+        added = true;
+      }
+    }
+    round++;
+  }
+  return balanced;
+}
+
 async function getExistingSourceUrls() {
   const urls = new Set();
   for (const dir of [STORIES_DIR, DRAFTS_DIR]) {
@@ -173,7 +219,7 @@ Return JSON with exact keys:
   "tags": string[] (3-5 lowercase hyphenated tags)
 }`;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -301,15 +347,15 @@ async function main() {
     }
   }
 
-  candidates.sort((a, b) => b.signalHits - a.signalHits);
-  console.log(`Stage 1 deterministic filter passed ${candidates.length} candidate(s).`);
+  const rankedCandidates = rankCandidatesBalanced(candidates);
+  console.log(`Stage 1 deterministic filter passed ${rankedCandidates.length} candidate(s).`);
 
   if (!dryRun) {
     await fs.mkdir(DRAFTS_DIR, { recursive: true });
   }
 
   let written = 0;
-  for (const candidate of candidates) {
+  for (const candidate of rankedCandidates) {
     if (written >= maxDrafts) break;
 
     let aiResult = null;
@@ -336,7 +382,7 @@ async function main() {
 
     if (dryRun) {
       console.log(
-        `[DRY RUN] Would create draft: curation/drafts/${filename} (signals: ${candidate.signalHits})`,
+        `[DRY RUN] Would create draft: curation/drafts/${filename} (pillar: ${candidate.defaultCategory}, signals: ${candidate.signalHits})`,
       );
     } else {
       const md = buildDraftMarkdown(candidate, aiResult);
