@@ -170,9 +170,9 @@ describe('ingest-feeds helpers', () => {
   it('decodes XML entities including numeric/hex entities and strips HTML tags', () => {
     assert.equal(
       decodeXmlEntities(
-        '<![CDATA[<p>India&#8217;s &amp; libraries &#038; <b>ISRO</b>&#x2014;&quot;Milestone&quot;&nbsp;it&apos;s</p>]]>',
+        '<![CDATA[<p>India&#8217;s &amp; libraries &#038; <b>ISRO</b>&#x2014;&quot;Milestone&quot;&nbsp;it&apos;s &ldquo;verified&rdquo; &lsquo;2025&ndash;26&rsquo;&mdash;ready&hellip;</p>]]>',
       ),
-      `India's & libraries & ISRO —"Milestone" it's`,
+      `India's & libraries & ISRO —"Milestone" it's "verified" '2025–26'—ready…`,
     );
   });
 

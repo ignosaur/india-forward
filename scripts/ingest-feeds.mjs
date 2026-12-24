@@ -29,6 +29,13 @@ const NAMED_XML_ENTITIES = {
   quot: '"',
   apos: "'",
   nbsp: ' ',
+  lsquo: "'",
+  rsquo: "'",
+  ldquo: '"',
+  rdquo: '"',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
 };
 
 const NORMALIZED_CHAR_CODES = {
