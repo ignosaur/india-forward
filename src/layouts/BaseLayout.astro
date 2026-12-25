@@ -12,7 +12,7 @@ interface Props {
 
 const {
   title,
-  description = 'India Forward curates verified breakthroughs in science, technology, humanitarian impact, climate, infrastructure, and culture across India—free from political noise.',
+  description = 'India Forward curates verified breakthroughs in science, technology, humanitarian impact, climate, infrastructure, and culture across India, each story grounded in primary sources.',
   canonicalPath = Astro.url.pathname,
   ogType = 'website',
 } = Astro.props;
@@ -54,7 +54,7 @@ const pathname = Astro.url.pathname;
     <div class="bg-[#0F5C52] text-[#F6F2E9] text-xs py-1.5 px-4">
       <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
         <p class="font-medium tracking-wide">
-          Signal over noise · Verified progress from India · Strictly non-political
+          Verified progress from India · Primary-sourced · Human-reviewed
         </p>
         <div class="flex items-center gap-3 sm:gap-4 text-[#D3EAE5]">
           <a href="/rss.xml" class="hover:text-white transition-colors inline-flex items-center gap-1">
@@ -240,8 +240,8 @@ const pathname = Astro.url.pathname;
             </div>
             <p class="text-sm text-ink-muted leading-relaxed max-w-md">
               An independent, static archive spotlighting verifiable scientific, technological, humanitarian,
-              ecological, and civic advancements across India—curated to surface durable progress without
-              partisan political noise.
+              ecological, and civic advancements across India, curated to surface durable progress and
+              grounded in primary sources.
             </p>
             <div class="pt-1">
               <a
@@ -302,7 +302,7 @@ const pathname = Astro.url.pathname;
 
         <div class="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-ink-subtle">
           <p>
-            Every dispatch cites primary or reputable public sources. Partisan politics excluded by design.
+            Every dispatch cites primary or reputable public sources.
           </p>
         </div>
       </div>

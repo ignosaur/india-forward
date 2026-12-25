@@ -10,7 +10,7 @@ export async function GET(context: APIContext) {
   return rss({
     title: 'India Forward — Verified Progress & Breakthroughs from India',
     description:
-      'Curated positive advancements in science, technology, humanitarian impact, climate, infrastructure, and culture from India—without partisan political noise.',
+      'Curated positive advancements in science, technology, humanitarian impact, climate, infrastructure, and culture from India, each story grounded in primary sources.',
     site,
     items: stories.map((story) => {
       const cat = getCategoryMeta(story.data.category);
