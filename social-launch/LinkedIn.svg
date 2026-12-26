@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080"><rect width="100%" height="100%" fill="#FAF8F4"/><g transform="translate(64 90)"><svg x="0" y="0" width="72" height="72" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0F5C52" />
+  <circle cx="32" cy="34" r="14" stroke="#F6F2E9" stroke-width="2.75" />
+  <path d="M16 42H48" stroke="#F6F2E9" stroke-width="2.75" stroke-linecap="round" />
+  <path d="M32 12V18" stroke="#E07A2F" stroke-width="3" stroke-linecap="round" />
+  <path d="M18.5 19.5L22.5 23.5" stroke="#E07A2F" stroke-width="2.75" stroke-linecap="round" />
+  <path d="M45.5 19.5L41.5 23.5" stroke="#E07A2F" stroke-width="2.75" stroke-linecap="round" />
+  <circle cx="32" cy="34" r="4.5" fill="#E07A2F" />
+</svg>
+<text x="91" y="53" font-family="Gelasio" font-size="46" font-weight="bold" fill="#0F5C52">India Forward</text></g><text x="64" y="302" font-family="Gelasio" font-size="84" font-weight="bold" fill="#171A1F">What made you</text><text x="64" y="399" font-family="Gelasio" font-size="84" font-weight="bold" fill="#0F5C52">proud of India lately?</text><g transform="translate(0 462)">
+<circle cx="545" cy="211" r="141" fill="#E07A2F"/>
+<ellipse cx="537" cy="200" rx="390" ry="93" fill="none" stroke="#0F5C52" stroke-width="4" transform="rotate(-17 537 200)"/>
+<g transform="translate(715 52) rotate(17)" stroke="#FAF8F4" stroke-width="4" fill="#0A433C"><path d="M-116 -25H116V25H-116Z"/><path d="M-91 -25V25M-66 -25V25M91 -25V25M66 -25V25M-116 0H116"/><rect x="-32" y="-40" width="64" height="80" rx="6"/><path d="M-25 43Q0 90 25 43Z"/></g>
+<path fill="#0F5C52" d="M50 260Q150 205 305 247T577 253T1030 210V381H50Z"/>
+<path fill="#FAF8F4" d="M528 265Q845 268 563 315T725 390H346Q185 356 486 315T528 265Z"/>
+<path stroke="#FAF8F4" stroke-width="4" d="M116 300h112m-59 19h103m486 -36h117m-48 23h125" /></g><text x="64" y="955" font-family="Lato" font-size="36" font-weight="bold" fill="#171A1F">The quiet breakthroughs moving India forward.</text><text x="64" y="1015" font-family="Lato" font-size="35" font-weight="bold" fill="#0F5C52">india-forward.pages.dev</text></svg>
