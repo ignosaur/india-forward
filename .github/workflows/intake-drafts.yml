@@ -1,4 +1,4 @@
-name: Weekly Candidate Story Intake
+name: Weekly Multi-Agent Story Intake
 
 on:
   schedule:
@@ -10,14 +10,28 @@ on:
         description: 'Maximum candidate drafts to create'
         required: false
         default: '5'
+      rss_only:
+        description: 'Skip grounded web discovery and use RSS feeds only'
+        required: false
+        default: 'false'
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  intake:
+  research:
+    name: Research (${{ matrix.pillar }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pillar:
+          - technology
+          - science-space
+          - humanitarian
+          - climate
+          - infrastructure
+          - culture-society
     steps:
       - uses: actions/checkout@v4
 
@@ -28,17 +42,103 @@ jobs:
 
       - run: npm ci
 
-      - name: Run RSS & AI intake into curation/drafts/
+      - name: Run Pillar Research Agent (${{ matrix.pillar }})
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+          INPUT_RSS_ONLY: ${{ github.event.inputs.rss_only }}
         run: |
-          LIMIT="${{ github.event.inputs.limit || '5' }}"
-          node scripts/ingest-feeds.mjs --limit="$LIMIT"
+          EXTRA_ARGS=""
+          if [ "$INPUT_RSS_ONLY" = "true" ]; then
+            EXTRA_ARGS="--rss-only"
+          fi
+          node scripts/agents/research-pillar.mjs \
+            --pillar="${{ matrix.pillar }}" \
+            --out=".pipeline-run/pillar-${{ matrix.pillar }}.json" \
+            $EXTRA_ARGS
 
-      - name: Open Pull Request if new drafts were generated
+      - name: Upload pillar research output
+        uses: actions/upload-artifact@v4
+        with:
+          name: pillar-${{ matrix.pillar }}
+          path: .pipeline-run/pillar-${{ matrix.pillar }}.json
+          retention-days: 3
+          if-no-files-found: error
+
+  review-template-gate:
+    name: Review, Template & Gemini Gate
+    needs: research
+    if: ${{ !cancelled() && needs.research.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Download all 6 pillar research outputs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pillar-*
+          path: .pipeline-run
+          merge-multiple: true
+
+      - name: Phase 2 — Review & Corroborate
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+          INPUT_LIMIT: ${{ github.event.inputs.limit }}
+        run: |
+          case "$INPUT_LIMIT" in
+            ''|*[!0-9]*) LIMIT="5" ;;
+            *) LIMIT="$INPUT_LIMIT" ;;
+          esac
+          node scripts/agents/review-corroborate.mjs \
+            --in-dir=.pipeline-run \
+            --out=.pipeline-run/reviewed-dossier.json \
+            --limit="$LIMIT"
+
+      - name: Phase 3 — Template Drafts
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+        run: |
+          node scripts/agents/template-drafts.mjs \
+            --in=.pipeline-run/reviewed-dossier.json \
+            --out=.pipeline-run/templated-drafts.json
+
+      - name: Phase 4a — Fail-Closed Gemini & Deterministic Gate
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+        run: |
+          node scripts/agents/gemini-gate.mjs \
+            --dossier=.pipeline-run/reviewed-dossier.json \
+            --manifest=.pipeline-run/templated-drafts.json \
+            --out=.pipeline-run/gate-report.json \
+            --summary-md=.pipeline-run/gate-summary.md
+
+      - name: Upload audit report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-audit-report
+          path: |
+            .pipeline-run/gate-report.json
+            .pipeline-run/gate-summary.md
+            .pipeline-run/reviewed-dossier.json
+          retention-days: 14
+
+      - name: Open Draft Pull Request for Human Gate
         run: |
           if [ -z "$(git status --porcelain curation/drafts/)" ]; then
-            echo "No new candidate drafts generated."
+            echo "No candidate drafts passed the gate."
             exit 0
           fi
 
@@ -47,12 +147,13 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git add curation/drafts/
-          git commit -m "chore(intake): add candidate story drafts for human review"
+          git commit -m "chore(intake): add verified candidate drafts for human review"
           git push origin "$BRANCH"
 
           gh pr create \
+            --draft \
             --title "Candidate Dispatches for Review ($(date +%Y-%m-%d))" \
-            --body "Automated weekly intake generated candidate drafts in \`curation/drafts/\` after applying India Forward's non-political filter. Review, fact-check, and promote approved stories with \`npm run promote -- curation/drafts/<file>.md\`." \
+            --body-file .pipeline-run/gate-summary.md \
             --base main \
             --head "$BRANCH"
         env:

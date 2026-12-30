@@ -1,0 +1,141 @@
+{
+  "description": "Per-pillar grounded web discovery configuration for India Forward's parallel Pillar Research agents. All web-discovered URLs must be backed verbatim by Gemini groundingMetadata.groundingChunks and pass curation/editorial-rules.json.",
+  "primaryTrustDomains": [
+    "isro.gov.in",
+    "pib.gov.in",
+    "meity.gov.in",
+    "mnre.gov.in",
+    "dst.gov.in",
+    "moef.gov.in",
+    "mohfw.gov.in",
+    "icmr.gov.in",
+    "unesco.org",
+    "who.int",
+    "nasa.gov",
+    "nature.com",
+    "science.org",
+    "iisc.ac.in",
+    "iitb.ac.in",
+    "iitm.ac.in",
+    "iitd.ac.in",
+    "indiabioscience.org",
+    "researchmatters.in",
+    "gov.in",
+    "nic.in"
+  ],
+  "pillars": {
+    "technology": {
+      "label": "Technology & AI",
+      "focusTopics": [
+        "digital public infrastructure",
+        "semiconductor manufacturing and packaging",
+        "open-source software and AI research",
+        "quantum computing and robotics",
+        "indigenous telecom and data centre milestones"
+      ],
+      "priorityPrimaryDomains": [
+        "meity.gov.in",
+        "dst.gov.in",
+        "iisc.ac.in",
+        "iitm.ac.in",
+        "iitb.ac.in",
+        "pib.gov.in"
+      ],
+      "searchQueryHint": "India technology AI semiconductor digital public infrastructure verified milestone breakthrough",
+      "maxWebCandidates": 4
+    },
+    "science-space": {
+      "label": "Science & Space",
+      "focusTopics": [
+        "ISRO satellite launches and orbital milestones",
+        "international space collaborations",
+        "biomedical and genomics discoveries",
+        "fundamental physics and materials science",
+        "IISc and IIT peer-reviewed breakthroughs"
+      ],
+      "priorityPrimaryDomains": [
+        "isro.gov.in",
+        "nasa.gov",
+        "nature.com",
+        "indiabioscience.org",
+        "researchmatters.in",
+        "iisc.ac.in"
+      ],
+      "searchQueryHint": "India ISRO space mission scientific research breakthrough peer-reviewed milestone",
+      "maxWebCandidates": 4
+    },
+    "humanitarian": {
+      "label": "Humanitarian & Health",
+      "focusTopics": [
+        "affordable therapies and diagnostics",
+        "public health disease reduction milestones",
+        "assistive mobility and accessibility tech",
+        "grassroots education and literacy initiatives",
+        "clean drinking water and rural livelihood programs"
+      ],
+      "priorityPrimaryDomains": [
+        "who.int",
+        "icmr.gov.in",
+        "mohfw.gov.in",
+        "iitm.ac.in",
+        "iitb.ac.in",
+        "pib.gov.in"
+      ],
+      "searchQueryHint": "India affordable healthcare medical therapy public health accessibility community milestone",
+      "maxWebCandidates": 4
+    },
+    "climate": {
+      "label": "Climate & Nature",
+      "focusTopics": [
+        "solar, wind, and green hydrogen capacity",
+        "battery and energy storage deployments",
+        "wildlife conservation and species recovery",
+        "wetland, mangrove, and watershed restoration",
+        "sustainable agriculture and groundwater recharge"
+      ],
+      "priorityPrimaryDomains": [
+        "mnre.gov.in",
+        "moef.gov.in",
+        "pib.gov.in",
+        "nature.com",
+        "iisc.ac.in"
+      ],
+      "searchQueryHint": "India renewable energy solar wildlife conservation ecological restoration milestone",
+      "maxWebCandidates": 4
+    },
+    "infrastructure": {
+      "label": "Infrastructure & Mobility",
+      "focusTopics": [
+        "metro rail and clean mass transit expansions",
+        "railway electrification and bridge engineering",
+        "all-weather regional connectivity",
+        "rural broadband and fiber rollouts",
+        "modern wastewater, tunnel, and civic utilities"
+      ],
+      "priorityPrimaryDomains": [
+        "pib.gov.in",
+        "gov.in",
+        "nic.in"
+      ],
+      "searchQueryHint": "India metro rail bridge tunnel transit broadband civic infrastructure breakthrough milestone",
+      "maxWebCandidates": 4
+    },
+    "culture-society": {
+      "label": "Culture & Global Milestones",
+      "focusTopics": [
+        "UNESCO world heritage nominations and preservation",
+        "digitised archives, manuscripts, and museums",
+        "international chess, athletics, and sporting excellence",
+        "indigenous arts, crafts, and architectural restoration",
+        "language preservation and open cultural knowledge"
+      ],
+      "priorityPrimaryDomains": [
+        "unesco.org",
+        "pib.gov.in",
+        "gov.in"
+      ],
+      "searchQueryHint": "India UNESCO heritage preservation cultural archive museum sport international milestone",
+      "maxWebCandidates": 4
+    }
+  }
+}

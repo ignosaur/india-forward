@@ -17,6 +17,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run validate
+      - name: Check external source links (advisory on PRs)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: npm run validate:links
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build

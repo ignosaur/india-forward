@@ -18,3 +18,6 @@ Thumbs.db
 
 # Cloudflare local state
 .wrangler/
+
+# Ephemeral multi-agent pipeline outputs
+.pipeline-run/

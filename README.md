@@ -8,7 +8,7 @@
 - **Content Store:** Git-backed Markdown collection in `src/content/stories/` validated by Zod (`src/content.config.ts`)
 - **Search & Filters:** Instant client-side full-text search + category, state/region, timeframe, and tag filtering on `/explore/` with bi-directional URL query sync (`?q=&category=&region=&timeframe=&tag=&sort=`) and a build-time `/search-index.json`
 - **Syndication:** RSS 2.0 feed at `/rss.xml` and XML sitemap at `/sitemap-index.xml`
-- **Curation Pipeline:** Human-in-the-loop RSS + optional Gemini AI intake (`scripts/ingest-feeds.mjs`) with deterministic anti-politics filtering (`curation/editorial-rules.json`) and weekly PR automation (`.github/workflows/intake-drafts.yml`)
+- **Curation Pipeline:** Hybrid multi-agent editorial pipeline (`scripts/agents/`) running parallel 6-pillar research (RSS + optional Gemini Google Search grounding via `curation/pillar-queries.json`), cross-pillar review & corroboration, dedicated Markdown templating, a fail-closed Gemini + Human PR gate (`.github/workflows/intake-drafts.yml`), and an Antigravity `run_workflow` script (`scripts/workflows/multi-agent-intake.py`). The legacy single-script intake (`scripts/ingest-feeds.mjs`) remains available for backwards compatibility.
 - **Hosting:** Deployed to Cloudflare Pages at `https://india-forward.pages.dev` (`wrangler.jsonc`, `public/_headers`)
 
 ## Quick Start
@@ -28,14 +28,17 @@ Open `http://localhost:4321` locally.
 | --- | --- |
 | `npm run dev` | Start Astro local dev server |
 | `npm run validate` | Run schema, source citation, and non-political editorial checks on all stories |
+| `npm run validate:links` | Check external source URL reachability across all stories |
 | `npm run lint` | Run ESLint 10 across `.ts`, `.astro`, `.mjs`, and test files |
 | `npm run check` | Run Astro + TypeScript diagnostics |
 | `npm run typecheck` | Run `astro check` and `tsc --noEmit` |
 | `npm run build` | Build production static output into `dist/` |
 | `npm test` | Run Node unit and build-output tests (`tests/*.test.ts`) |
 | `npm run preview` | Preview the production static build locally |
-| `npm run ingest:dry` | Preview candidate stories from configured RSS feeds without writing files |
-| `npm run ingest` | Fetch RSS feeds, apply anti-politics filter (+ optional Gemini AI screening), and write drafts to `curation/drafts/` |
+| `npm run pipeline:dry` | Dry-run the 4-phase multi-agent pipeline (6 parallel pillars → review → template → gate) |
+| `npm run pipeline` | Run the multi-agent pipeline and write passing drafts to `curation/drafts/` |
+| `npm run ingest:dry` | Legacy single-script preview of candidate stories from RSS feeds |
+| `npm run ingest` | Legacy single-script RSS + optional Gemini draft generator |
 | `npm run promote -- curation/drafts/<file>.md` | Promote a reviewed draft into `src/content/stories/` and validate it |
 
 ## Adding a Story Manually
@@ -76,7 +79,11 @@ Every push to `main` rebuilds and deploys automatically, publishing `/search-ind
 npm run deploy
 ```
 
-## Enabling Weekly AI-Assisted Story Discovery
+## Enabling Weekly Multi-Agent Story Discovery
 
-1. Add a `GEMINI_API_KEY` secret in **GitHub Repository Settings → Secrets and variables → Actions** (optional — without it, the workflow still runs deterministic RSS + keyword screening).
-2. Enable workflows under the **Actions** tab. Every Monday (or manually via *Run workflow*), `.github/workflows/intake-drafts.yml` opens a Pull Request with candidate drafts in `curation/drafts/` for human review.
+1. Add a `GEMINI_API_KEY` secret in **GitHub Repository Settings → Secrets and variables → Actions** (optional — without it, the workflow still runs deterministic RSS discovery, cross-pillar review, templating, and rule auditing).
+2. Optionally set a `GEMINI_MODEL` repository variable (defaults to `gemini-3.5-flash-lite`).
+3. Enable workflows under the **Actions** tab. Every Monday at 09:00 IST (or manually via *Run workflow*), `.github/workflows/intake-drafts.yml` fans out 6 parallel pillar research jobs (RSS + grounded web search), runs review/corroboration → templating → fail-closed Gemini gate, and opens a **Draft Pull Request** with candidate drafts in `curation/drafts/` and the audit summary table.
+4. **Human Gate → CI → CDN:** Review facts, run `npm run promote -- curation/drafts/<file>.md`, and merge to `main`. `ci.yml` validates (`validate`, advisory `validate:links`, `lint`, `typecheck`, `build`, `test`) and Cloudflare Pages deploys `dist/` automatically.
+
+To run the same multi-agent flow inside Antigravity, execute [multi-agent-intake.py](scripts/workflows/multi-agent-intake.py) via `run_workflow`.

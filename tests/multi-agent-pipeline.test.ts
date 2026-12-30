@@ -1,0 +1,515 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ALLOWED_CATEGORIES, compileBlockedPatterns, validateStoryContent } from '../scripts/validate-stories.mjs';
+import { compileEditorialRules } from '../scripts/ingest-feeds.mjs';
+import { promoteDraftFile } from '../scripts/promote-draft.mjs';
+import {
+  validateGateReport,
+  validatePillarResearchOutput,
+  validateReviewedDossier,
+  validateTemplatedManifest,
+} from '../scripts/agents/schemas.mjs';
+import {
+  extractPlainTextFromHtml,
+  fetchArticleText,
+  inferTrustTier,
+  isSafeExternalUrl,
+} from '../scripts/agents/http-and-gemini.mjs';
+import { discoverWebCandidatesForPillar } from '../scripts/agents/research-pillar.mjs';
+import { reviewAndCorroborate } from '../scripts/agents/review-corroborate.mjs';
+import { templateDrafts } from '../scripts/agents/template-drafts.mjs';
+import { runGeminiGate } from '../scripts/agents/gemini-gate.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+const BASE_RULES = {
+  blockedPatterns: ['\\belection(s)?\\b', '\\bscandal\\b', '\\brally\\b'],
+  ingestExcludePatterns: ['\\bhiring\\b', '\\bwebinar\\b'],
+  positiveSignals: ['solar', 'isro', 'breakthrough', 'unesco', 'heritage', 'therapy', 'metro', 'conservation'],
+  maxAgeDays: 60,
+  minDescriptionLength: 40,
+  minimumSignificanceScore: 7,
+};
+
+function makeJsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function makeGeminiTextResponse(
+  innerJson: unknown,
+  groundingUrls: Array<{ uri: string; title?: string }> = [],
+  { fenced = false } = {},
+): Response {
+  const serialized = JSON.stringify(innerJson);
+  const text = fenced ? `\`\`\`json\n${serialized}\n\`\`\`` : serialized;
+  return makeJsonResponse({
+    candidates: [
+      {
+        content: { parts: [{ text }] },
+        groundingMetadata:
+          groundingUrls.length > 0
+            ? { groundingChunks: groundingUrls.map((g) => ({ web: g })) }
+            : undefined,
+      },
+    ],
+  });
+}
+
+describe('multi-agent config & schemas', () => {
+  it('covers all 6 pillars in curation/pillar-queries.json', async () => {
+    const config = JSON.parse(
+      await fs.readFile(path.join(ROOT, 'curation', 'pillar-queries.json'), 'utf8'),
+    );
+    assert.ok(Array.isArray(config.primaryTrustDomains) && config.primaryTrustDomains.length >= 5);
+    for (const pillar of ALLOWED_CATEGORIES) {
+      const entry = config.pillars[pillar];
+      assert.ok(entry, `Missing pillar config for ${pillar}`);
+      assert.ok(Array.isArray(entry.focusTopics) && entry.focusTopics.length >= 2);
+      assert.ok(Array.isArray(entry.priorityPrimaryDomains) && entry.priorityPrimaryDomains.length >= 1);
+      assert.equal(typeof entry.searchQueryHint, 'string');
+      assert.ok(entry.maxWebCandidates >= 1);
+    }
+  });
+
+  it('validates and rejects malformed payloads across all 4 stage contracts', () => {
+    assert.throws(() => validatePillarResearchOutput({ pillar: 'invalid' }));
+    assert.throws(() => validateReviewedDossier({ approved: 'not-array' }));
+    assert.throws(() => validateTemplatedManifest({ dryRun: 'yes', drafts: [] }));
+    assert.throws(() => validateGateReport({ mode: 'test', passed: [], quarantined: [] }));
+
+    const validPillar = validatePillarResearchOutput({
+      pillar: 'science-space',
+      generatedAt: '2026-12-30T00:00:00.000Z',
+      feedsChecked: 4,
+      webDiscoveryEnabled: false,
+      stats: { rssAccepted: 1 },
+      candidates: [
+        {
+          title: 'ISRO Completes Orbital Test Milestone',
+          link: 'https://www.isro.gov.in/test',
+          canonicalUrl: 'https://www.isro.gov.in/test',
+          pubDate: '2026-12-20',
+          description: 'ISRO completed a key autonomous orbital breakthrough test.',
+          articleText: 'Full technical details of the orbital test.',
+          feedId: 'isro',
+          feedName: 'ISRO',
+          tier: 'primary',
+          defaultCategory: 'science-space',
+          signalHits: 2,
+          discoveryMethod: 'rss',
+        },
+      ],
+    });
+    assert.equal(validPillar.candidates.length, 1);
+  });
+});
+
+describe('SSRF safety & HTML text extraction', () => {
+  it('blocks loopback, private, link-local, credentialed, and non-http URLs', () => {
+    for (const unsafe of [
+      'http://127.0.0.1/admin',
+      'http://localhost:8080/api',
+      'http://sub.localhost/test',
+      'http://service.internal/secret',
+      'http://printer.local/',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://10.0.0.1/internal',
+      'http://172.16.5.4/internal',
+      'http://192.168.1.10/router',
+      'http://[::1]/loopback',
+      'http://[::ffff:127.0.0.1]/mapped-loopback',
+      'http://[::ffff:169.254.169.254]/mapped-metadata',
+      'http://[fe80::1]/link-local',
+      'http://user:pass@example.com/auth',
+      'ftp://example.org/file',
+      'javascript:alert(1)',
+    ]) {
+      assert.equal(isSafeExternalUrl(unsafe), false, `Expected blocked URL: ${unsafe}`);
+    }
+
+    assert.equal(isSafeExternalUrl('https://www.isro.gov.in/mission.html'), true);
+    assert.equal(isSafeExternalUrl('https://india.mongabay.com/2026/12/wildlife/'), true);
+  });
+
+  it('infers primary vs reporting trust tiers accurately', () => {
+    assert.equal(inferTrustTier('https://www.isro.gov.in/update', ['isro.gov.in']), 'primary');
+    assert.equal(inferTrustTier('https://news.nature.com/article', ['nature.com']), 'primary');
+    assert.equal(inferTrustTier('https://example.org/blog', ['isro.gov.in']), 'reporting');
+  });
+
+  it('strips scripts, styles, nav chrome and fetches bounded plain text', async () => {
+    const html = `<!doctype html><html><head><style>body{color:red}</style><script>alert(1)</script></head>
+      <body><nav>Menu Home About</nav><main><p>India&#8217;s solar capacity crossed 180 GW in 2026.</p></main><footer>Copyright</footer></body></html>`;
+    const plain = extractPlainTextFromHtml(html, 200);
+    assert.ok(plain.includes("India's solar capacity crossed 180 GW"));
+    assert.ok(!plain.includes('alert(1)'));
+    assert.ok(!plain.includes('color:red'));
+    assert.ok(!plain.includes('Menu Home'));
+    assert.ok(!plain.includes('Copyright'));
+
+    const mockFetch: typeof fetch = async () =>
+      new Response(html, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    const fetched = await fetchArticleText('https://example.org/solar', { fetchImpl: mockFetch });
+    assert.ok(fetched.includes("India's solar capacity crossed 180 GW"));
+
+    // Unsafe URLs must short-circuit without calling fetch
+    const failFetch: typeof fetch = async () => {
+      throw new Error('fetch should not be called');
+    };
+    assert.equal(await fetchArticleText('http://127.0.0.1/secret', { fetchImpl: failFetch }), '');
+
+    // HTTP 302 redirect to loopback/metadata must be blocked BEFORE issuing the 2nd request
+    let redirectCalls = 0;
+    const redirectToInternalFetch: typeof fetch = async () => {
+      redirectCalls++;
+      if (redirectCalls === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'http://169.254.169.254/latest/meta-data/' },
+        });
+      }
+      throw new Error('Must never issue request to internal redirect target');
+    };
+    assert.equal(
+      await fetchArticleText('https://public.example.org/redirect', {
+        fetchImpl: redirectToInternalFetch,
+      }),
+      '',
+    );
+    assert.equal(redirectCalls, 1);
+  });
+});
+
+describe('Phase 1 grounded web discovery', () => {
+  it('accepts only URLs present verbatim in groundingChunks and passing editorial rules', async () => {
+    const compiledRules = compileEditorialRules(BASE_RULES);
+    const nowMs = Date.parse('2026-12-30T00:00:00Z');
+    const mockFetch: typeof fetch = async (input) => {
+      const urlStr = String(input);
+      if (urlStr.includes('vertexaisearch.cloud.google.com/grounding-api-redirect/abc')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'https://www.unesco.org/en/articles/india-stepwell-heritage' },
+        });
+      }
+      return makeGeminiTextResponse(
+        {
+          items: [
+            {
+              title: 'UNESCO Recognizes Indian Stepwell Heritage Conservation Milestone',
+              url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc',
+              publisher: 'UNESCO',
+              description:
+                'UNESCO documented a verified heritage conservation effort across traditional stepwells in India.',
+              pubDate: '2026-12-20',
+            },
+            {
+              title: 'Hallucinated URL Story About Indian Solar Breakthrough',
+              url: 'https://invented.example.com/fake-solar-story',
+              publisher: 'Fake Desk',
+              description:
+                'This solar breakthrough URL is not backed by groundingChunks and must be dropped.',
+              pubDate: '2026-12-22',
+            },
+            {
+              title: 'Election Rally Promises New Heritage Funds in India',
+              url: 'https://news.example.org/election-rally',
+              publisher: 'Daily Wire',
+              description:
+                'An election rally speech discussed heritage funds without concrete outcomes.',
+              pubDate: '2026-12-23',
+            },
+          ],
+        },
+        [
+          {
+            uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc',
+            title: 'UNESCO',
+          },
+          { uri: 'https://news.example.org/election-rally', title: 'Daily Wire' },
+        ],
+        { fenced: true },
+      );
+    };
+
+    const res = await discoverWebCandidatesForPillar({
+      pillar: 'culture-society',
+      pillarConfig: {
+        label: 'Culture & Society',
+        focusTopics: ['UNESCO heritage'],
+        priorityPrimaryDomains: ['unesco.org'],
+        searchQueryHint: 'India UNESCO heritage',
+        maxWebCandidates: 4,
+      },
+      primaryTrustDomains: ['unesco.org'],
+      compiledRules,
+      existingUrls: new Set(),
+      apiKey: 'test-key',
+      fetchImpl: mockFetch,
+      nowMs,
+    });
+
+    assert.equal(res.candidates.length, 1);
+    assert.equal(res.candidates[0].discoveryMethod, 'web-grounded');
+    assert.equal(
+      res.candidates[0].link,
+      'https://www.unesco.org/en/articles/india-stepwell-heritage',
+    );
+    assert.equal(res.candidates[0].tier, 'primary');
+    assert.equal(res.stats.rejectedUngrounded, 1);
+    assert.equal(res.stats.rejectedRules, 1);
+  });
+});
+
+describe('end-to-end multi-agent pipeline (mocked offline)', () => {
+  it('runs review -> corroborate -> template -> fail-closed gate -> promote cleanly', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'india-forward-agents-'));
+    const draftsDir = path.join(tmpRoot, 'drafts');
+    const storiesDir = path.join(tmpRoot, 'stories');
+    const nowMs = Date.parse('2026-12-30T00:00:00Z');
+
+    try {
+      const pillarOutputs = [
+        validatePillarResearchOutput({
+          pillar: 'climate',
+          generatedAt: '2026-12-30T00:00:00.000Z',
+          feedsChecked: 3,
+          webDiscoveryEnabled: true,
+          stats: {},
+          candidates: [
+            {
+              title: 'India Solar Storage Microgrids Reach 250 Rural Villages',
+              link: 'https://blog.example.org/solar-microgrids',
+              canonicalUrl: 'https://blog.example.org/solar-microgrids',
+              pubDate: '2026-12-20',
+              description:
+                'Community solar storage microgrids delivered clean daytime electricity across 250 rural villages in Odisha.',
+              articleText:
+                'Engineers deployed community-owned solar storage microgrids in 250 rural villages across Odisha in December 2026.',
+              feedId: 'discovery-feed',
+              feedName: 'Discovery Outlet',
+              tier: 'discovery',
+              defaultCategory: 'climate',
+              signalHits: 3,
+              discoveryMethod: 'rss',
+            },
+            {
+              title: 'Election Scandal Sparks Solar Debate',
+              link: 'https://wire.example.net/scandal',
+              canonicalUrl: 'https://wire.example.net/scandal',
+              pubDate: '2026-12-21',
+              description: 'A political scandal surfaced during an election discussion.',
+              articleText: 'Partisan election scandal details.',
+              feedId: 'reporting-feed',
+              feedName: 'Reporting Wire',
+              tier: 'reporting',
+              defaultCategory: 'climate',
+              signalHits: 1,
+              discoveryMethod: 'rss',
+            },
+          ],
+        }),
+        validatePillarResearchOutput({
+          pillar: 'technology',
+          generatedAt: '2026-12-30T00:00:00.000Z',
+          feedsChecked: 2,
+          webDiscoveryEnabled: true,
+          stats: {},
+          candidates: [
+            // Cross-pillar near-duplicate of climate story with higher trust tier
+            {
+              title: 'India Solar Storage Microgrids Reach 250 Rural Villages Today',
+              link: 'https://mnre.gov.in/solar-microgrids-250',
+              canonicalUrl: 'https://mnre.gov.in/solar-microgrids-250',
+              pubDate: '2026-12-20',
+              description:
+                'Official update confirming solar storage microgrids now operate across 250 villages in Odisha.',
+              articleText:
+                'Official release verifies 250 rural villages now receive reliable clean power from community solar microgrids.',
+              feedId: 'mnre-official',
+              feedName: 'MNRE',
+              tier: 'primary',
+              defaultCategory: 'technology',
+              signalHits: 2,
+              discoveryMethod: 'web-grounded',
+            },
+            {
+              title: 'Low-Cost Indian Therapy Trial Hits Clinical Breakthrough',
+              link: 'https://indiabioscience.org/therapy-trial',
+              canonicalUrl: 'https://indiabioscience.org/therapy-trial',
+              pubDate: '2026-12-22',
+              description:
+                'Indian researchers reported a verified clinical breakthrough for an affordable targeted therapy.',
+              articleText:
+                'Phase 2 clinical results show the indigenous therapy reduced treatment costs significantly in Karnataka.',
+              feedId: 'indiabioscience',
+              feedName: 'IndiaBioscience',
+              tier: 'primary',
+              defaultCategory: 'technology',
+              signalHits: 2,
+              discoveryMethod: 'rss',
+            },
+          ],
+        }),
+      ];
+
+      // Phase 2: Review & corroborate (mocked grounded search for the 1-source therapy story)
+      const reviewFetch: typeof fetch = async (input, init) => {
+        if (String(input).includes('generativelanguage.googleapis.com')) {
+          return makeGeminiTextResponse(
+            {
+              corroborating: [
+                {
+                  title: 'Clinical Trial Results Published for Affordable Indian Therapy',
+                  publisher: 'Nature India',
+                  url: 'https://www.nature.com/articles/indian-therapy-trial',
+                },
+              ],
+              verifiedFacts: [
+                'Phase 2 clinical results were reported for an indigenous affordable therapy.',
+                'Trials took place in Karnataka.',
+              ],
+            },
+            [{ uri: 'https://www.nature.com/articles/indian-therapy-trial', title: 'Nature India' }],
+          );
+        }
+        if (init?.method === 'HEAD') {
+          return new Response(null, { status: 200 });
+        }
+        return new Response('ok', { status: 200 });
+      };
+
+      const dossier = await reviewAndCorroborate({
+        pillarOutputs,
+        rules: BASE_RULES,
+        primaryTrustDomains: ['mnre.gov.in', 'nature.com', 'indiabioscience.org'],
+        limit: 5,
+        apiKey: 'test-key',
+        fetchImpl: reviewFetch,
+        nowMs,
+        logger: { warn: () => {} },
+      });
+
+      assert.equal(dossier.approved.length, 2);
+      assert.equal(dossier.rejected.length, 1);
+      assert.ok(dossier.rejected[0].reason.startsWith('blocked_full_text:'));
+
+      const microgrid = dossier.approved.find((a: { title: string }) => a.title.includes('Microgrids'));
+      assert.ok(microgrid);
+      assert.equal(microgrid.tier, 'primary'); // Promoted over discovery
+      assert.equal(microgrid.corroborated, true);
+      assert.equal(microgrid.independentDomainCount, 2);
+
+      const therapy = dossier.approved.find((a: { title: string }) => a.title.includes('Therapy'));
+      assert.ok(therapy);
+      assert.equal(therapy.corroborated, true);
+      assert.equal(therapy.sources[1].origin, 'corroboration');
+
+      // Phase 3: Template Writer (mocked Gemini returning clean prose for both)
+      const writerFetch: typeof fetch = async (_input, init) => {
+        const bodyText = String(init?.body || '');
+        if (bodyText.includes('Microgrids')) {
+          return makeGeminiTextResponse({
+            title: 'Solar Storage Microgrids Reach 250 Rural Villages in Odisha',
+            summary:
+              'Community-owned solar storage microgrids brought reliable clean daytime electricity to 250 rural villages across Odisha in December 2026.',
+            whyItMatters:
+              'Reliable clean electricity enables local livelihoods, evening education, and reduced diesel dependence for remote rural households.',
+            category: 'technology',
+            tags: ['solar', 'microgrids', 'odisha'],
+            region: 'Odisha',
+            impactMetric: '250 Villages',
+            impactLabel: 'Solar storage microgrids live',
+            body: 'Community partners and energy engineers deployed decentralized solar storage microgrids across 250 rural villages in Odisha in December 2026.\n\n## Verified Local Impact\n\nOfficial updates confirmed that the installations deliver reliable daytime clean electricity without relying on diesel backup generators, creating a replicable model for remote districts.',
+          });
+        }
+        return makeGeminiTextResponse({
+          title: 'Indian Researchers Report Affordable Therapy Trial Breakthrough',
+          summary:
+            'Researchers in Karnataka reported verified Phase 2 clinical results for an affordable indigenous targeted therapy.',
+          whyItMatters:
+            'Lower-cost indigenous therapies expand equitable access to modern medical care across public health systems.',
+          category: 'technology',
+          tags: ['biotech', 'therapy', 'karnataka'],
+          region: 'Karnataka',
+          impactMetric: 'Phase 2',
+          impactLabel: 'Clinical breakthrough reported',
+          body: 'Scientists in Karnataka completed Phase 2 clinical evaluations for an indigenous targeted therapy designed to lower treatment costs for patients.\n\n## Expanding Access\n\nPeer-reviewed reporting highlighted the potential for domestic biomedical research to deliver affordable healthcare options at scale.',
+        });
+      };
+
+      const manifest = await templateDrafts({
+        reviewedDossier: dossier,
+        rules: BASE_RULES,
+        draftsDir,
+        apiKey: 'test-key',
+        fetchImpl: writerFetch,
+        nowMs,
+        logger: { warn: () => {} },
+      });
+
+      assert.equal(manifest.drafts.length, 2);
+      assert.equal(manifest.drafts.every((d: { hasTodo: boolean }) => !d.hasTodo), true);
+      assert.equal(
+        manifest.drafts.every((d: { preValidationErrors: string[] }) => d.preValidationErrors.length === 0),
+        true,
+      );
+
+      // Phase 4a: Gemini Gate — pass 1st draft, fail-closed error on 2nd draft
+      let gateCall = 0;
+      const gateFetch: typeof fetch = async () => {
+        gateCall++;
+        if (gateCall === 1) {
+          return makeGeminiTextResponse({
+            accept: true,
+            grounded: true,
+            nonPolitical: true,
+            significanceScore: 8,
+            reason: 'Well-grounded clean energy deployment milestone.',
+          });
+        }
+        return new Response('server error', { status: 500 });
+      };
+
+      const gateReport = await runGeminiGate({
+        reviewedDossier: dossier,
+        manifest,
+        rules: BASE_RULES,
+        apiKey: 'test-key',
+        fetchImpl: gateFetch,
+        nowMs,
+      });
+
+      assert.equal(gateReport.passed.length, 1);
+      assert.equal(gateReport.quarantined.length, 1);
+      assert.ok(gateReport.quarantined[0].reason.includes('gemini_error_fail_closed'));
+      assert.ok(gateReport.summaryMarkdown.includes('npm run promote -- curation/drafts/'));
+
+      // Verify quarantined draft file was removed (fail-closed)
+      const quarantinedPath = path.join(draftsDir, gateReport.quarantined[0].filename);
+      await assert.rejects(() => fs.access(quarantinedPath));
+
+      // Verify passed draft promotes cleanly and passes validateStoryContent
+      const passedDraftPath = path.join(draftsDir, gateReport.passed[0].filename);
+      const { targetPath } = await promoteDraftFile(passedDraftPath, {
+        storiesDir,
+        runValidator: false,
+      });
+      const promoted = await fs.readFile(targetPath, 'utf8');
+      assert.deepEqual(validateStoryContent(promoted, compileBlockedPatterns(BASE_RULES.blockedPatterns)), []);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+});
