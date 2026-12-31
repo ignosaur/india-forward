@@ -23,6 +23,7 @@ import {
 } from '../ingest-feeds.mjs';
 import {
   DEFAULT_GEMINI_MODEL,
+  callGeminiGroundedSearch,
   callGeminiJson,
   inferTrustTier,
   isSafeExternalUrl,
@@ -93,6 +94,7 @@ export async function corroborateCandidateWithGemini({
   apiKey,
   model = DEFAULT_GEMINI_MODEL,
   fetchImpl = fetch,
+  logger = console,
 }) {
   if (!apiKey) {
     return { extraSources: [], verifiedFacts: [] };
@@ -103,7 +105,8 @@ export async function corroborateCandidateWithGemini({
     existingSources.map((s) => String(s.publisher || '').trim().toLowerCase()).filter(Boolean),
   );
 
-  const prompt = `You are a fact-checking editor for "India Forward" (strictly non-partisan, verified progress journalism).
+  // Call 1: Plain-text Google Search grounding (avoids strict JSON prompts skipping search)
+  const searchPrompt = `You are a fact-checking editor for "India Forward" (strictly non-partisan, verified progress journalism).
 
 Primary story to corroborate:
 Title: ${candidate.title}
@@ -113,37 +116,82 @@ Article snippet: ${(candidate.articleText || '').slice(0, 1400)}
 
 Task:
 1. Use Google Search to find 1-2 INDEPENDENT corroborating sources (different publisher and domain from ${Array.from(existingHosts).join(', ')}) reporting on this exact milestone — prefer official agencies (ISRO, PIB, WHO, UNESCO, ministries, universities) or established newsrooms.
-2. List 2-5 concise, verifiable factual statements (numbers, dates, locations, outcomes) directly supported by the text/search results. NEVER invent or extrapolate numbers.
-3. Every URL MUST come verbatim from your search results.
+2. Summarize the independent corroboration and list 2-5 concise, verifiable factual statements (numbers, dates, locations, outcomes) directly supported by the text/search results. NEVER invent or extrapolate numbers.
+3. Cite your sources.`;
 
-Return ONLY valid JSON:
+  const {
+    text: searchReport,
+    groundingChunks,
+    webSearchQueries,
+    hasGroundingMetadata,
+  } = await callGeminiGroundedSearch({
+    apiKey,
+    prompt: searchPrompt,
+    model,
+    temperature: 0.1,
+    fetchImpl,
+  });
+
+  if (!hasGroundingMetadata || groundingChunks.length === 0) {
+    logger.warn?.(
+      `WARN [review]: Corroboration search returned no groundingChunks for "${candidate.title}" (hasGroundingMetadata=${hasGroundingMetadata}, queries=${webSearchQueries.length}) — skipping structuring step.`,
+    );
+    return { extraSources: [], verifiedFacts: [] };
+  }
+
+  const resolvedChunks = await resolveGroundingChunks(groundingChunks, { fetchImpl });
+  const groundedMap = new Map();
+  const verifiedSourceLines = [];
+  const seenResolved = new Set();
+  for (const c of resolvedChunks) {
+    const resolved = c.resolvedUrl || c.url;
+    groundedMap.set(canonicalizeUrl(c.url), resolved);
+    const resolvedCanon = canonicalizeUrl(resolved);
+    groundedMap.set(resolvedCanon, resolved);
+    if (!seenResolved.has(resolvedCanon)) {
+      seenResolved.add(resolvedCanon);
+      const label = c.title ? `${c.title} — ` : '';
+      verifiedSourceLines.push(`[${verifiedSourceLines.length + 1}] ${label}${resolved}`);
+    }
+  }
+
+  // Call 2: Convert verified corroboration findings into strict JSON (no search tool)
+  const structurePrompt = `Extract independent corroborating sources and verified facts from the grounded search findings below.
+
+Primary story: ${candidate.title}
+Already cited domains (exclude these): ${Array.from(existingHosts).join(', ')}
+
+Strict Rules:
+- Every "url" MUST be copied verbatim from the "Verified Search URLs" list below. Never invent, alter, or guess a URL.
+- Only include sources reporting on this exact milestone from a different publisher and domain than the already cited domains.
+- List 2-5 concise factual statements directly supported by the findings text. NEVER invent or extrapolate numbers.
+
+Verified Search URLs:
+${verifiedSourceLines.join('\n')}
+
+Grounded Search Findings:
+${searchReport || '(no summary text returned)'}
+
+Return JSON matching:
 {
   "corroborating": [
     {
       "title": "Exact headline",
       "publisher": "Independent publisher name",
-      "url": "https://exact-url-from-search-results"
+      "url": "https://exact-url-from-verified-list"
     }
   ],
   "verifiedFacts": ["Short factual statement strictly grounded in sources"]
 }`;
 
-  const { data, groundingChunks } = await callGeminiJson({
+  const { data } = await callGeminiJson({
     apiKey,
-    prompt,
+    prompt: structurePrompt,
     model,
-    temperature: 0.1,
-    useGoogleSearch: true,
+    temperature: 0.0,
+    useGoogleSearch: false,
     fetchImpl,
   });
-
-  const resolvedChunks = await resolveGroundingChunks(groundingChunks, { fetchImpl });
-  const groundedMap = new Map();
-  for (const c of resolvedChunks) {
-    const resolved = c.resolvedUrl || c.url;
-    groundedMap.set(canonicalizeUrl(c.url), resolved);
-    groundedMap.set(canonicalizeUrl(resolved), resolved);
-  }
   const extraSources = [];
 
   for (const item of Array.isArray(data?.corroborating) ? data.corroborating : []) {
@@ -269,6 +317,7 @@ export async function reviewAndCorroborate({
           primaryTrustDomains,
           apiKey,
           fetchImpl,
+          logger,
         });
         sources.push(...res.extraSources);
         verifiedFacts = res.verifiedFacts;

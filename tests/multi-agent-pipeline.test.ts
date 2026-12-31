@@ -192,10 +192,12 @@ describe('SSRF safety & HTML text extraction', () => {
 });
 
 describe('Phase 1 grounded web discovery', () => {
-  it('accepts only URLs present verbatim in groundingChunks and passing editorial rules', async () => {
+  it('uses two-call grounded search -> JSON structuring and accepts only verified URLs', async () => {
     const compiledRules = compileEditorialRules(BASE_RULES);
     const nowMs = Date.parse('2026-12-30T00:00:00Z');
-    const mockFetch: typeof fetch = async (input) => {
+    const geminiBodies: Array<Record<string, unknown>> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
       const urlStr = String(input);
       if (urlStr.includes('vertexaisearch.cloud.google.com/grounding-api-redirect/abc')) {
         return new Response(null, {
@@ -203,44 +205,68 @@ describe('Phase 1 grounded web discovery', () => {
           headers: { Location: 'https://www.unesco.org/en/articles/india-stepwell-heritage' },
         });
       }
-      return makeGeminiTextResponse(
-        {
-          items: [
+      const reqBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      geminiBodies.push(reqBody);
+
+      // Call 1: Plain-text grounded search
+      if (Array.isArray(reqBody.tools)) {
+        return makeJsonResponse({
+          candidates: [
             {
-              title: 'UNESCO Recognizes Indian Stepwell Heritage Conservation Milestone',
-              url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc',
-              publisher: 'UNESCO',
-              description:
-                'UNESCO documented a verified heritage conservation effort across traditional stepwells in India.',
-              pubDate: '2026-12-20',
-            },
-            {
-              title: 'Hallucinated URL Story About Indian Solar Breakthrough',
-              url: 'https://invented.example.com/fake-solar-story',
-              publisher: 'Fake Desk',
-              description:
-                'This solar breakthrough URL is not backed by groundingChunks and must be dropped.',
-              pubDate: '2026-12-22',
-            },
-            {
-              title: 'Election Rally Promises New Heritage Funds in India',
-              url: 'https://news.example.org/election-rally',
-              publisher: 'Daily Wire',
-              description:
-                'An election rally speech discussed heritage funds without concrete outcomes.',
-              pubDate: '2026-12-23',
+              content: {
+                parts: [{ text: 'UNESCO recognized Indian stepwell heritage conservation.' }],
+              },
+              groundingMetadata: {
+                webSearchQueries: ['India UNESCO heritage stepwell 2026'],
+                groundingChunks: [
+                  {
+                    web: {
+                      uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc',
+                      title: 'UNESCO',
+                    },
+                  },
+                  {
+                    web: {
+                      uri: 'https://news.example.org/election-rally',
+                      title: 'Daily Wire',
+                    },
+                  },
+                ],
+              },
             },
           ],
-        },
-        [
+        });
+      }
+
+      // Call 2: Structured JSON extraction (no search tool)
+      return makeGeminiTextResponse({
+        items: [
           {
-            uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc',
-            title: 'UNESCO',
+            title: 'UNESCO Recognizes Indian Stepwell Heritage Conservation Milestone',
+            url: 'https://www.unesco.org/en/articles/india-stepwell-heritage',
+            publisher: 'UNESCO',
+            description:
+              'UNESCO documented a verified heritage conservation effort across traditional stepwells in India.',
+            pubDate: '2026-12-20',
           },
-          { uri: 'https://news.example.org/election-rally', title: 'Daily Wire' },
+          {
+            title: 'Hallucinated URL Story About Indian Solar Breakthrough',
+            url: 'https://invented.example.com/fake-solar-story',
+            publisher: 'Fake Desk',
+            description:
+              'This solar breakthrough URL is not backed by groundingChunks and must be dropped.',
+            pubDate: '2026-12-22',
+          },
+          {
+            title: 'Election Rally Promises New Heritage Funds in India',
+            url: 'https://news.example.org/election-rally',
+            publisher: 'Daily Wire',
+            description:
+              'An election rally speech discussed heritage funds without concrete outcomes.',
+            pubDate: '2026-12-23',
+          },
         ],
-        { fenced: true },
-      );
+      });
     };
 
     const res = await discoverWebCandidatesForPillar({
@@ -258,7 +284,20 @@ describe('Phase 1 grounded web discovery', () => {
       apiKey: 'test-key',
       fetchImpl: mockFetch,
       nowMs,
+      logger: { warn: () => {} },
     });
+
+    assert.equal(geminiBodies.length, 2);
+    assert.deepEqual(geminiBodies[0].tools, [{ google_search: {} }]);
+    assert.equal(
+      (geminiBodies[0].generationConfig as Record<string, unknown>)?.responseMimeType,
+      undefined,
+    );
+    assert.equal(geminiBodies[1].tools, undefined);
+    assert.equal(
+      (geminiBodies[1].generationConfig as Record<string, unknown>)?.responseMimeType,
+      'application/json',
+    );
 
     assert.equal(res.candidates.length, 1);
     assert.equal(res.candidates[0].discoveryMethod, 'web-grounded');
@@ -267,8 +306,46 @@ describe('Phase 1 grounded web discovery', () => {
       'https://www.unesco.org/en/articles/india-stepwell-heritage',
     );
     assert.equal(res.candidates[0].tier, 'primary');
+    assert.equal(res.stats.groundingUrls, 2);
+    assert.deepEqual(res.stats.webSearchQueries, ['India UNESCO heritage stepwell 2026']);
     assert.equal(res.stats.rejectedUngrounded, 1);
     assert.equal(res.stats.rejectedRules, 1);
+  });
+
+  it('skips structuring call and logs warning when grounded search returns zero groundingChunks', async () => {
+    const compiledRules = compileEditorialRules(BASE_RULES);
+    const warnings: string[] = [];
+    let calls = 0;
+    const mockFetch: typeof fetch = async () => {
+      calls++;
+      return makeJsonResponse({
+        candidates: [{ content: { parts: [{ text: 'Unverified answer from memory.' }] } }],
+      });
+    };
+
+    const res = await discoverWebCandidatesForPillar({
+      pillar: 'technology',
+      pillarConfig: {
+        label: 'Technology',
+        focusTopics: ['AI'],
+        priorityPrimaryDomains: ['pib.gov.in'],
+        searchQueryHint: 'India tech breakthrough',
+        maxWebCandidates: 4,
+      },
+      primaryTrustDomains: ['pib.gov.in'],
+      compiledRules,
+      existingUrls: new Set(),
+      apiKey: 'test-key',
+      fetchImpl: mockFetch,
+      nowMs: Date.parse('2026-12-30T00:00:00Z'),
+      logger: { warn: (msg: unknown) => warnings.push(String(msg)) },
+    });
+
+    assert.equal(calls, 1);
+    assert.equal(res.candidates.length, 0);
+    assert.equal(res.stats.groundingUrls, 0);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('no groundingChunks'));
   });
 });
 
@@ -364,25 +441,49 @@ describe('end-to-end multi-agent pipeline (mocked offline)', () => {
         }),
       ];
 
-      // Phase 2: Review & corroborate (mocked grounded search for the 1-source therapy story)
+      // Phase 2: Review & corroborate (two-call grounded search -> JSON structuring)
       const reviewFetch: typeof fetch = async (input, init) => {
         if (String(input).includes('generativelanguage.googleapis.com')) {
-          return makeGeminiTextResponse(
-            {
-              corroborating: [
+          const reqBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+          if (Array.isArray(reqBody.tools)) {
+            return makeJsonResponse({
+              candidates: [
                 {
-                  title: 'Clinical Trial Results Published for Affordable Indian Therapy',
-                  publisher: 'Nature India',
-                  url: 'https://www.nature.com/articles/indian-therapy-trial',
+                  content: {
+                    parts: [
+                      {
+                        text: 'Nature India corroborated the Phase 2 affordable therapy trial results in Karnataka.',
+                      },
+                    ],
+                  },
+                  groundingMetadata: {
+                    webSearchQueries: ['Indian therapy trial Karnataka Nature India'],
+                    groundingChunks: [
+                      {
+                        web: {
+                          uri: 'https://www.nature.com/articles/indian-therapy-trial',
+                          title: 'Nature India',
+                        },
+                      },
+                    ],
+                  },
                 },
               ],
-              verifiedFacts: [
-                'Phase 2 clinical results were reported for an indigenous affordable therapy.',
-                'Trials took place in Karnataka.',
-              ],
-            },
-            [{ uri: 'https://www.nature.com/articles/indian-therapy-trial', title: 'Nature India' }],
-          );
+            });
+          }
+          return makeGeminiTextResponse({
+            corroborating: [
+              {
+                title: 'Clinical Trial Results Published for Affordable Indian Therapy',
+                publisher: 'Nature India',
+                url: 'https://www.nature.com/articles/indian-therapy-trial',
+              },
+            ],
+            verifiedFacts: [
+              'Phase 2 clinical results were reported for an indigenous affordable therapy.',
+              'Trials took place in Karnataka.',
+            ],
+          });
         }
         if (init?.method === 'HEAD') {
           return new Response(null, { status: 200 });

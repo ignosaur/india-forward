@@ -344,14 +344,32 @@ function parseJsonFromModelText(rawText) {
 }
 
 /**
- * Calls the Gemini REST API and returns parsed JSON plus groundingMetadata chunks.
+ * Extracts verified grounding metadata (chunks + search queries) from a Gemini REST response.
  */
-export async function callGeminiJson({
+export function extractGroundingMetadata(geminiJson) {
+  const metadata = geminiJson?.candidates?.[0]?.groundingMetadata;
+  const hasGroundingMetadata = Boolean(metadata && typeof metadata === 'object');
+  const webSearchQueries = Array.isArray(metadata?.webSearchQueries)
+    ? metadata.webSearchQueries.filter((q) => typeof q === 'string' && q.trim().length > 0)
+    : [];
+  return {
+    hasGroundingMetadata,
+    webSearchQueries,
+    groundingChunks: extractGroundingChunks(geminiJson),
+  };
+}
+
+function extractCandidateText(geminiJson) {
+  return geminiJson?.candidates?.[0]?.content?.parts
+    ?.map((p) => (typeof p?.text === 'string' ? p.text : ''))
+    .join('\n')
+    .trim();
+}
+
+async function requestGemini({
   apiKey,
-  prompt,
+  body,
   model = DEFAULT_GEMINI_MODEL,
-  temperature = 0.1,
-  useGoogleSearch = false,
   timeoutMs = 30000,
   fetchImpl = fetch,
 }) {
@@ -360,16 +378,6 @@ export async function callGeminiJson({
   }
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const body = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: useGoogleSearch
-      ? { temperature }
-      : { temperature, responseMimeType: 'application/json' },
-  };
-  if (useGoogleSearch) {
-    body.tools = [{ google_search: {} }];
-  }
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res;
@@ -388,14 +396,66 @@ export async function callGeminiJson({
     throw new Error(`Gemini API HTTP ${res.status}`);
   }
 
-  const json = await res.json();
-  const rawText = json?.candidates?.[0]?.content?.parts
-    ?.map((p) => (typeof p?.text === 'string' ? p.text : ''))
-    .join('\n')
-    .trim();
+  return res.json();
+}
+
+/**
+ * Calls the Gemini REST API in plain-text mode with Google Search grounding enabled.
+ * Kept separate from JSON structuring because strict JSON prompts can cause Gemini
+ * models to skip invoking the google_search tool altogether.
+ */
+export async function callGeminiGroundedSearch({
+  apiKey,
+  prompt,
+  model = DEFAULT_GEMINI_MODEL,
+  temperature = 0.1,
+  timeoutMs = 30000,
+  fetchImpl = fetch,
+}) {
+  const json = await requestGemini({
+    apiKey,
+    model,
+    timeoutMs,
+    fetchImpl,
+    body: {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature },
+      tools: [{ google_search: {} }],
+    },
+  });
+
+  const text = extractCandidateText(json);
+  const { hasGroundingMetadata, webSearchQueries, groundingChunks } = extractGroundingMetadata(json);
+  return { text, groundingChunks, webSearchQueries, hasGroundingMetadata };
+}
+
+/**
+ * Calls the Gemini REST API and returns parsed JSON plus groundingMetadata chunks.
+ */
+export async function callGeminiJson({
+  apiKey,
+  prompt,
+  model = DEFAULT_GEMINI_MODEL,
+  temperature = 0.1,
+  useGoogleSearch = false,
+  timeoutMs = 30000,
+  fetchImpl = fetch,
+}) {
+  const body = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: useGoogleSearch
+      ? { temperature }
+      : { temperature, responseMimeType: 'application/json' },
+  };
+  if (useGoogleSearch) {
+    body.tools = [{ google_search: {} }];
+  }
+
+  const json = await requestGemini({ apiKey, body, model, timeoutMs, fetchImpl });
+  const rawText = extractCandidateText(json);
   const data = parseJsonFromModelText(rawText);
-  const groundingChunks = extractGroundingChunks(json);
-  return { data, groundingChunks, rawText };
+  const { hasGroundingMetadata, webSearchQueries, groundingChunks } = extractGroundingMetadata(json);
+  return { data, groundingChunks, webSearchQueries, hasGroundingMetadata, rawText };
 }
 
 /**

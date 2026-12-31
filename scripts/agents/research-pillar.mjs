@@ -25,6 +25,7 @@ import {
 import {
   BOT_USER_AGENT,
   DEFAULT_GEMINI_MODEL,
+  callGeminiGroundedSearch,
   callGeminiJson,
   fetchArticleText,
   inferTrustTier,
@@ -100,6 +101,7 @@ function resolvePublisherName(rawPublisher, url) {
  *   model?: string;
  *   fetchImpl?: typeof fetch;
  *   nowMs?: number;
+ *   logger?: { warn?: (...args: unknown[]) => void };
  * }} options
  */
 export async function discoverWebCandidatesForPillar({
@@ -112,16 +114,34 @@ export async function discoverWebCandidatesForPillar({
   model = DEFAULT_GEMINI_MODEL,
   fetchImpl = fetch,
   nowMs = Date.now(),
+  logger = console,
 }) {
   if (!apiKey || !pillarConfig) {
-    return { candidates: [], stats: { groundingUrls: 0, rejectedUngrounded: 0, rejectedRules: 0 } };
+    return {
+      candidates: [],
+      stats: {
+        groundingUrls: 0,
+        webSearchQueries: [],
+        returnedItems: 0,
+        accepted: 0,
+        rejectedUngrounded: 0,
+        rejectedRules: 0,
+      },
+    };
   }
 
   const maxAgeDays = Number.isFinite(compiledRules.maxAgeDays) ? compiledRules.maxAgeDays : 60;
   const maxItems = pillarConfig.maxWebCandidates || 4;
-  const prompt = `You are a research scout for "India Forward", a strictly non-partisan publication highlighting verified breakthroughs and measurable progress in India.
+  const currentMonthYear = new Date(nowMs).toLocaleString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 
-Use Google Search to find up to ${maxItems} recent (within the last ${maxAgeDays} days) verifiable positive news stories in the "${pillar}" (${pillarConfig.label || pillar}) pillar involving India.
+  // Call 1: Plain-text Google Search grounding (avoids strict JSON prompts skipping search)
+  const searchPrompt = `You are a research scout for "India Forward", a strictly non-partisan publication highlighting verified breakthroughs and measurable progress in India.
+
+Use Google Search to find up to ${maxItems} recent (within the last ${maxAgeDays} days, around ${currentMonthYear}) verifiable positive news stories in the "${pillar}" (${pillarConfig.label || pillar}) pillar involving India.
 
 Focus topics: ${(pillarConfig.focusTopics || []).join('; ')}
 Priority authoritative domains: ${(pillarConfig.priorityPrimaryDomains || []).join(', ')}
@@ -129,38 +149,91 @@ Suggested query angle: ${pillarConfig.searchQueryHint || ''}
 
 Strict Rules:
 - NO partisan politics, elections, speeches without measurable outcomes, crime, outrage, IPO/funding announcements without public-good breakthroughs, job openings, or webinars.
-- Every URL MUST come verbatim from your search results. Never invent or modify a URL.
-- Only include stories with a concrete, factual summary directly supported by the search result.
+- Summarize each finding factually with its exact headline, publisher name, publication date (if shown), and concrete outcome directly supported by the search results.
+- Cite your sources.`;
 
-Return ONLY valid JSON:
+  const {
+    text: searchReport,
+    groundingChunks,
+    webSearchQueries,
+    hasGroundingMetadata,
+  } = await callGeminiGroundedSearch({
+    apiKey,
+    prompt: searchPrompt,
+    model,
+    temperature: 0.1,
+    fetchImpl,
+  });
+
+  if (!hasGroundingMetadata || groundingChunks.length === 0) {
+    logger.warn?.(
+      `WARN [${pillar}]: Grounded search returned no groundingChunks (hasGroundingMetadata=${hasGroundingMetadata}, queries=${webSearchQueries.length}) — skipping structuring step.`,
+    );
+    return {
+      candidates: [],
+      stats: {
+        groundingUrls: 0,
+        webSearchQueries,
+        returnedItems: 0,
+        accepted: 0,
+        rejectedUngrounded: 0,
+        rejectedRules: 0,
+      },
+    };
+  }
+
+  const resolvedChunks = await resolveGroundingChunks(groundingChunks, { fetchImpl });
+  const groundedUrlMap = new Map();
+  const verifiedSourceLines = [];
+  const seenResolved = new Set();
+  for (const chunk of resolvedChunks) {
+    const resolved = chunk.resolvedUrl || chunk.url;
+    groundedUrlMap.set(canonicalizeUrl(chunk.url), resolved);
+    const resolvedCanon = canonicalizeUrl(resolved);
+    groundedUrlMap.set(resolvedCanon, resolved);
+    if (!seenResolved.has(resolvedCanon)) {
+      seenResolved.add(resolvedCanon);
+      const label = chunk.title ? `${chunk.title} — ` : '';
+      verifiedSourceLines.push(`[${verifiedSourceLines.length + 1}] ${label}${resolved}`);
+    }
+  }
+
+  // Call 2: Convert verified grounded findings into strict JSON (no search tool)
+  const structurePrompt = `Extract up to ${maxItems} verified positive India stories from the grounded search findings below.
+
+Strict Rules:
+- Every "url" MUST be copied verbatim from the "Verified Search URLs" list below. Never invent, alter, or guess a URL.
+- Only include stories directly supported by the findings text. If fewer than ${maxItems} stories have a matching verified URL, return only the supported ones.
+- Keep "description" as a concise 60-280 char factual excerpt grounded in the findings.
+- Omit partisan politics, elections, speeches without measurable outcomes, crime, outrage, IPO/funding announcements, job openings, or webinars.
+
+Verified Search URLs:
+${verifiedSourceLines.join('\n')}
+
+Grounded Search Findings:
+${searchReport || '(no summary text returned)'}
+
+Return JSON matching:
 {
   "items": [
     {
       "title": "Exact or faithful article headline",
-      "url": "https://exact-url-from-search-results",
+      "url": "https://exact-url-from-verified-list",
       "publisher": "Publisher or agency name",
-      "description": "60-280 char factual excerpt supported by search result",
+      "description": "60-280 char factual excerpt supported by search findings",
       "pubDate": "YYYY-MM-DD (or empty string if unknown)"
     }
   ]
 }`;
 
-  const { data, groundingChunks } = await callGeminiJson({
+  const { data } = await callGeminiJson({
     apiKey,
-    prompt,
+    prompt: structurePrompt,
     model,
-    temperature: 0.1,
-    useGoogleSearch: true,
+    temperature: 0.0,
+    useGoogleSearch: false,
     fetchImpl,
   });
-
-  const resolvedChunks = await resolveGroundingChunks(groundingChunks, { fetchImpl });
-  const groundedUrlMap = new Map();
-  for (const chunk of resolvedChunks) {
-    const resolved = chunk.resolvedUrl || chunk.url;
-    groundedUrlMap.set(canonicalizeUrl(chunk.url), resolved);
-    groundedUrlMap.set(canonicalizeUrl(resolved), resolved);
-  }
 
   const rawItems = Array.isArray(data?.items) ? data.items : [];
   const candidates = [];
@@ -220,6 +293,7 @@ Return ONLY valid JSON:
     candidates: candidates.slice(0, maxItems),
     stats: {
       groundingUrls: groundingChunks.length,
+      webSearchQueries,
       returnedItems: rawItems.length,
       accepted: Math.min(candidates.length, maxItems),
       rejectedUngrounded,
@@ -309,7 +383,14 @@ export async function researchPillar({
   // Track B: Grounded web discovery (optional, requires GEMINI_API_KEY)
   const webDiscoveryEnabled = Boolean(apiKey && !rssOnly && !noAi);
   let webCandidates = [];
-  let webStats = { groundingUrls: 0, returnedItems: 0, accepted: 0, rejectedUngrounded: 0, rejectedRules: 0 };
+  let webStats = {
+    groundingUrls: 0,
+    webSearchQueries: [],
+    returnedItems: 0,
+    accepted: 0,
+    rejectedUngrounded: 0,
+    rejectedRules: 0,
+  };
 
   if (webDiscoveryEnabled) {
     try {
@@ -324,6 +405,7 @@ export async function researchPillar({
         apiKey,
         fetchImpl,
         nowMs,
+        logger,
       });
       webCandidates = webRes.candidates;
       webStats = webRes.stats;
@@ -418,7 +500,7 @@ async function main() {
   await fs.writeFile(target, `${JSON.stringify(output, null, 2)}\n`, 'utf8');
 
   console.log(
-    `[research:${pillar}] feeds=${output.feedsChecked} rssAccepted=${output.stats.rssAccepted} webAccepted=${output.stats.web.accepted} returned=${output.candidates.length} -> ${path.relative(ROOT, target)}`,
+    `[research:${pillar}] feeds=${output.feedsChecked} rssAccepted=${output.stats.rssAccepted} webAccepted=${output.stats.web.accepted} grounding=${output.stats.web.groundingUrls} returned=${output.candidates.length} -> ${path.relative(ROOT, target)}`,
   );
 }
 
