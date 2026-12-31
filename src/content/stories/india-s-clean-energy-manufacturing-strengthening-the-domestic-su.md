@@ -21,17 +21,6 @@ sources:
     url: "https://www.sarkaritel.com/india-solar-manufacturing-capacity-225-gw-2026/"
 ---
 
-<!--
-  HUMAN REVIEW CHECKLIST (remove before running npm run promote):
-  Discovery method: web-grounded
-  Source tier: primary (primary = official/peer-reviewed, reporting = newsroom, discovery = curated feature)
-  [x] Auto-corroborated across 3 independent sources (verify factual agreement)
-  [ ] Verified every factual claim, metric, and region against primary or reputable independent sources
-  [ ] Confirmed strictly non-political (or documented politicsExceptionReason in frontmatter)
-  [ ] Replaced any TODO placeholders and refined narrative in neutral, clear prose
-  [x] Formatted by Phase 3 Template Writer Agent (pending Phase 4 Gemini + Human Gate)
--->
-
 ## Scaling Domestic Production
 
 India's domestic solar module manufacturing capacity scaled from 2.3 GW in 2014 to approximately 225 GW by October 2026, substantially reducing historical import dependencies. Simultaneously, wind turbine manufacturing capacity expanded from 10 GW to approximately 24 GW by March 2026.

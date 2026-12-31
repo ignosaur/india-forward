@@ -21,17 +21,6 @@ sources:
     url: "http://echoofarunachal.in/news_details.php?nid=40217"
 ---
 
-<!--
-  HUMAN REVIEW CHECKLIST (remove before running npm run promote):
-  Discovery method: web-grounded
-  Source tier: primary (primary = official/peer-reviewed, reporting = newsroom, discovery = curated feature)
-  [x] Auto-corroborated across 3 independent sources (verify factual agreement)
-  [ ] Verified every factual claim, metric, and region against primary or reputable independent sources
-  [ ] Confirmed strictly non-political (or documented politicsExceptionReason in frontmatter)
-  [ ] Replaced any TODO placeholders and refined narrative in neutral, clear prose
-  [x] Formatted by Phase 3 Template Writer Agent (pending Phase 4 Gemini + Human Gate)
--->
-
 ## Tunnel Breakthrough on the Sivok-Rangpo Project
 
 Indian Railways successfully completed excavation work in Tunnel No. 10 on November 27, 2026. Spanning 5.3 kilometres, this structure is the longest among the 14 tunnels situated along the Sivok-Rangpo route.
