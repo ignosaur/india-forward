@@ -28,6 +28,7 @@ import {
   callGeminiGroundedSearch,
   callGeminiJson,
   fetchArticleText,
+  fetchWithSafeRedirects,
   inferTrustTier,
   isSafeExternalUrl,
   mapWithConcurrency,
@@ -304,6 +305,22 @@ Return JSON matching:
 
 /**
  * Executes Phase 1 research for a single pillar (RSS + optional grounded web discovery).
+ *
+ * @param {{
+ *   pillar: string;
+ *   feedsConfig: { feeds?: Array<Record<string, unknown>> };
+ *   rules: Record<string, unknown>;
+ *   pillarQueriesConfig?: Record<string, unknown>;
+ *   existingUrls?: Set<string>;
+ *   apiKey?: string;
+ *   rssOnly?: boolean;
+ *   noAi?: boolean;
+ *   maxPerPillar?: number;
+ *   fetchImpl?: typeof fetch;
+ *   fetchArticles?: boolean;
+ *   nowMs?: number;
+ *   logger?: { warn?: (...args: unknown[]) => void };
+ * }} options
  */
 export async function researchPillar({
   pillar,
@@ -339,10 +356,14 @@ export async function researchPillar({
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await fetchImpl(feed.url, {
-        signal: controller.signal,
-        headers: { 'User-Agent': BOT_USER_AGENT },
-      });
+      const { res } = await fetchWithSafeRedirects(
+        feed.url,
+        {
+          signal: controller.signal,
+          headers: { 'User-Agent': BOT_USER_AGENT },
+        },
+        { fetchImpl },
+      );
       if (!res.ok) {
         rssErrors++;
         logger.warn?.(`WARN [${pillar}]: Feed ${feed.id} returned HTTP ${res.status}`);

@@ -15,8 +15,8 @@
     "validate:links": "node scripts/validate-stories.mjs --check-links",
     "ingest": "node scripts/ingest-feeds.mjs",
     "ingest:dry": "node scripts/ingest-feeds.mjs --dry-run",
-    "pipeline": "node scripts/agents/run-pipeline.mjs",
-    "pipeline:dry": "node scripts/agents/run-pipeline.mjs --dry-run",
+    "pipeline": "node --env-file-if-exists=.env.local scripts/agents/run-pipeline.mjs",
+    "pipeline:dry": "node --env-file-if-exists=.env.local scripts/agents/run-pipeline.mjs --dry-run",
     "promote": "node scripts/promote-draft.mjs",
     "deploy": "npm run build && npx wrangler pages deploy dist --project-name=india-forward"
   },

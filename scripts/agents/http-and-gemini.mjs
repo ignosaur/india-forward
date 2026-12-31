@@ -4,6 +4,7 @@
  * Zero external runtime dependencies — uses Node 22 built-ins.
  */
 
+import dns from 'node:dns/promises';
 import net from 'node:net';
 import { decodeXmlEntities } from '../ingest-feeds.mjs';
 
@@ -81,6 +82,36 @@ export function isSafeExternalUrl(rawUrl) {
   return true;
 }
 
+function isPrivateIp(address) {
+  const version = net.isIP(address);
+  if (version === 4) return isPrivateIpv4(address);
+  if (version === 6) return isPrivateIpv6(address);
+  return true;
+}
+
+/**
+ * Async SSRF guard combining syntactic URL validation with DNS resolution checks
+ * so hostnames resolving to loopback, private, or link-local IPs are blocked.
+ *
+ * @param {string} rawUrl
+ * @param {{ lookupImpl?: (hostname: string, options: { all: true }) => Promise<Array<{ address: string; family?: number }>> }} [options]
+ */
+export async function assertSafeExternalUrl(rawUrl, { lookupImpl = dns.lookup } = {}) {
+  if (!isSafeExternalUrl(rawUrl)) {
+    throw new Error('Blocked unsafe URL');
+  }
+  const hostname = new URL(rawUrl.trim()).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (net.isIP(hostname) !== 0) {
+    return true;
+  }
+  const records = await lookupImpl(hostname, { all: true });
+  const list = Array.isArray(records) ? records : [records];
+  if (list.length === 0 || list.some((r) => !r?.address || isPrivateIp(r.address))) {
+    throw new Error('Blocked unsafe URL');
+  }
+  return true;
+}
+
 /**
  * Strips scripts, styles, navigation chrome, and HTML tags into clean plain text.
  */
@@ -132,16 +163,28 @@ async function readResponseUpToBytes(res, maxBytes) {
 
 /**
  * Follows HTTP 3xx redirects manually (up to maxRedirects), validating every hop with
- * isSafeExternalUrl BEFORE issuing the next request so redirects cannot reach internal hosts.
+ * isSafeExternalUrl (and DNS resolution when using real fetch or custom lookupImpl)
+ * BEFORE issuing the next request so redirects cannot reach internal hosts.
+ *
+ * @param {string} initialUrl
+ * @param {RequestInit} [init]
+ * @param {{
+ *   maxRedirects?: number;
+ *   fetchImpl?: typeof fetch;
+ *   lookupImpl?: (hostname: string, options: { all: true }) => Promise<Array<{ address: string; family?: number }>>;
+ * }} [options]
  */
 export async function fetchWithSafeRedirects(
   initialUrl,
   init = {},
-  { maxRedirects = 4, fetchImpl = fetch } = {},
+  { maxRedirects = 4, fetchImpl = fetch, lookupImpl } = {},
 ) {
   let currentUrl = initialUrl;
+  const shouldResolveDns = fetchImpl === fetch || Boolean(lookupImpl);
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    if (!isSafeExternalUrl(currentUrl)) {
+    if (shouldResolveDns) {
+      await assertSafeExternalUrl(currentUrl, lookupImpl ? { lookupImpl } : undefined);
+    } else if (!isSafeExternalUrl(currentUrl)) {
       throw new Error('Blocked unsafe URL');
     }
     const res = await fetchImpl(currentUrl, { ...init, redirect: 'manual' });

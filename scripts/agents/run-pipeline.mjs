@@ -27,7 +27,7 @@ const RULES_PATH = path.join(ROOT, 'curation', 'editorial-rules.json');
 const PILLAR_QUERIES_PATH = path.join(ROOT, 'curation', 'pillar-queries.json');
 const DRAFTS_DIR = path.join(ROOT, 'curation', 'drafts');
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const flags = new Set(argv);
   const getOpt = (prefix, fallback = '') => {
     const hit = argv.find((a) => a.startsWith(prefix));
@@ -159,7 +159,12 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error(`ERROR [run-pipeline]: ${err.message}`);
-  process.exit(1);
-});
+const isDirectRun =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(`ERROR [run-pipeline]: ${err.message}`);
+    process.exit(1);
+  });
+}

@@ -14,15 +14,22 @@ import {
   validateTemplatedManifest,
 } from '../scripts/agents/schemas.mjs';
 import {
+  assertSafeExternalUrl,
   extractPlainTextFromHtml,
   fetchArticleText,
+  fetchWithSafeRedirects,
   inferTrustTier,
   isSafeExternalUrl,
+  resolveGroundingChunks,
 } from '../scripts/agents/http-and-gemini.mjs';
-import { discoverWebCandidatesForPillar } from '../scripts/agents/research-pillar.mjs';
-import { reviewAndCorroborate } from '../scripts/agents/review-corroborate.mjs';
+import { discoverWebCandidatesForPillar, researchPillar } from '../scripts/agents/research-pillar.mjs';
+import {
+  corroborateCandidateWithGemini,
+  reviewAndCorroborate,
+} from '../scripts/agents/review-corroborate.mjs';
+import { parseArgs as parsePipelineArgs } from '../scripts/agents/run-pipeline.mjs';
 import { templateDrafts } from '../scripts/agents/template-drafts.mjs';
-import { runGeminiGate } from '../scripts/agents/gemini-gate.mjs';
+import { auditDraftWithGemini, runGeminiGate } from '../scripts/agents/gemini-gate.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -188,6 +195,82 @@ describe('SSRF safety & HTML text extraction', () => {
       '',
     );
     assert.equal(redirectCalls, 1);
+  });
+
+  it('blocks DNS-rebinding hosts resolving to private IPs before issuing HTTP requests', async () => {
+    const privateLookup = async () => [{ address: '127.0.0.1', family: 4 }];
+    const metadataLookup = async () => [{ address: '169.254.169.254', family: 4 }];
+    const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    await assert.rejects(
+      () => assertSafeExternalUrl('https://rebind.example.org/data', { lookupImpl: privateLookup }),
+      /Blocked unsafe URL/,
+    );
+    await assert.rejects(
+      () =>
+        assertSafeExternalUrl('https://meta.example.org/data', { lookupImpl: metadataLookup }),
+      /Blocked unsafe URL/,
+    );
+    await assertSafeExternalUrl('https://public.example.org/data', { lookupImpl: publicLookup });
+
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls++;
+      return new Response('ok', { status: 200 });
+    };
+    await assert.rejects(
+      () =>
+        fetchWithSafeRedirects(
+          'https://rebind.example.org/feed.xml',
+          {},
+          { fetchImpl: mockFetch, lookupImpl: privateLookup },
+        ),
+      /Blocked unsafe URL/,
+    );
+    assert.equal(fetchCalls, 0);
+  });
+
+  it('blocks RSS feeds that redirect to internal hosts', async () => {
+    let calls = 0;
+    const warnings: string[] = [];
+    const mockFetch: typeof fetch = async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'http://169.254.169.254/latest/meta-data/' },
+        });
+      }
+      throw new Error('Must never follow redirect to internal host');
+    };
+
+    const output = await researchPillar({
+      pillar: 'technology',
+      feedsConfig: {
+        feeds: [
+          {
+            id: 'redirect-feed',
+            name: 'Redirect Feed',
+            url: 'https://feeds.example.org/rss.xml',
+            enabled: true,
+            defaultCategory: 'technology',
+            tier: 'reporting',
+          },
+        ],
+      },
+      rules: BASE_RULES,
+      pillarQueriesConfig: { pillars: {}, primaryTrustDomains: [] },
+      existingUrls: new Set(),
+      rssOnly: true,
+      fetchArticles: false,
+      fetchImpl: mockFetch,
+      logger: { warn: (msg: unknown) => warnings.push(String(msg)) },
+    });
+
+    assert.equal(calls, 1);
+    assert.equal(output.stats.rssErrors, 1);
+    assert.equal(output.candidates.length, 0);
+    assert.ok(warnings.some((w) => w.includes('Blocked unsafe URL')));
   });
 });
 
@@ -612,5 +695,254 @@ describe('end-to-end multi-agent pipeline (mocked offline)', () => {
     } finally {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Phase 4a Gemini gate prompt & conjunction hardening', () => {
+  it('strips HUMAN REVIEW CHECKLIST, tightens rubric, and rejects accept=true when grounded=false', async () => {
+    const capturedPrompts: string[] = [];
+    const mockFetch: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        contents?: Array<{ parts?: Array<{ text?: string }> }>;
+      };
+      capturedPrompts.push(body.contents?.[0]?.parts?.[0]?.text ?? '');
+      return makeGeminiTextResponse({
+        accept: true,
+        grounded: false,
+        nonPolitical: true,
+        significanceScore: 9,
+        reason: 'Ungrounded metric detected.',
+      });
+    };
+
+    const draftWithChecklist = `---
+title: "Sample Milestone Story"
+---
+
+<!--
+  HUMAN REVIEW CHECKLIST (remove before running npm run promote):
+  [ ] Verify source independence
+-->
+
+Story body content here.`;
+
+    const result = await auditDraftWithGemini({
+      draftContent: draftWithChecklist,
+      dossier: { title: 'Sample Milestone Story', description: 'Excerpt.', articleText: '', verifiedFacts: [] },
+      minScore: 7,
+      apiKey: 'test-key',
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(capturedPrompts.length, 1);
+    assert.ok(!capturedPrompts[0].includes('HUMAN REVIEW CHECKLIST'));
+    assert.ok(capturedPrompts[0].includes('poaching'));
+    assert.ok(capturedPrompts[0].includes('pipeline'));
+    assert.equal(result.accept, false);
+  });
+
+  it('handles dry-run mode deterministically without filesystem access', async () => {
+    const dossier = {
+      generatedAt: '2026-12-30T00:00:00.000Z',
+      maxDrafts: 2,
+      approved: [
+        {
+          title: 'Clean Solar Grid Milestone Reaches Rural Districts',
+          pillar: 'climate',
+          pubDate: '2026-12-20',
+          description: 'Rural solar grid expansion reached operational status.',
+          articleText: '',
+          tier: 'primary',
+          signalHits: 2,
+          discoveryMethod: 'rss',
+          sources: [
+            {
+              title: 'Clean Solar Grid Milestone',
+              publisher: 'MNRE',
+              url: 'https://mnre.gov.in/solar-grid',
+              tier: 'primary',
+              origin: 'feed',
+            },
+          ],
+          independentDomainCount: 1,
+          corroborated: false,
+          verifiedFacts: [],
+        },
+        {
+          title: 'Partisan Rally Headline',
+          pillar: 'climate',
+          pubDate: '2026-12-20',
+          description: 'Rally coverage.',
+          articleText: '',
+          tier: 'reporting',
+          signalHits: 1,
+          discoveryMethod: 'rss',
+          sources: [
+            {
+              title: 'Partisan Rally Headline',
+              publisher: 'Wire',
+              url: 'https://wire.example.org/rally',
+              tier: 'reporting',
+              origin: 'feed',
+            },
+          ],
+          independentDomainCount: 1,
+          corroborated: false,
+          verifiedFacts: [],
+        },
+      ],
+      rejected: [],
+    };
+    const manifest = {
+      generatedAt: '2026-12-30T00:00:00.000Z',
+      dryRun: true,
+      drafts: [
+        {
+          slug: 'clean-solar-grid',
+          filename: '2026-12-30-clean-solar-grid.md',
+          draftPath: '/nonexistent/clean.md',
+          pillar: 'climate',
+          title: 'Clean Solar Grid Milestone Reaches Rural Districts',
+          primarySourceUrl: 'https://mnre.gov.in/solar-grid',
+          sourceCount: 1,
+          discoveryMethod: 'rss',
+          hasTodo: false,
+          preValidationErrors: [],
+        },
+        {
+          slug: 'partisan-rally',
+          filename: '2026-12-30-partisan-rally.md',
+          draftPath: '/nonexistent/rally.md',
+          pillar: 'climate',
+          title: 'Partisan Rally Headline',
+          primarySourceUrl: 'https://wire.example.org/rally',
+          sourceCount: 1,
+          discoveryMethod: 'rss',
+          hasTodo: false,
+          preValidationErrors: ['Matched non-political filter (/rally/i).'],
+        },
+      ],
+    };
+
+    const report = await runGeminiGate({
+      reviewedDossier: dossier,
+      manifest,
+      rules: BASE_RULES,
+      dryRun: true,
+      noAi: true,
+    });
+    assert.equal(report.passed.length, 1);
+    assert.equal(report.passed[0].significanceScore, null);
+    assert.equal(report.quarantined.length, 1);
+    assert.ok(report.quarantined[0].reason.startsWith('deterministic:'));
+  });
+});
+
+describe('negative unit tests for CLI args, grounding redirects, and corroboration', () => {
+  it('validates run-pipeline parseArgs flags and rejects invalid pillars', () => {
+    assert.throws(() => parsePipelineArgs(['--pillars=invalid-pillar']), /Invalid pillar/);
+    const parsed = parsePipelineArgs([
+      '--pillars=climate,science-space',
+      '--dry-run',
+      '--rss-only',
+      '--no-ai',
+      '--limit=3',
+      '--max-per-pillar=4',
+    ]);
+    assert.deepEqual(parsed.pillars, ['climate', 'science-space']);
+    assert.equal(parsed.dryRun, true);
+    assert.equal(parsed.rssOnly, true);
+    assert.equal(parsed.noAi, true);
+    assert.equal(parsed.limit, 3);
+    assert.equal(parsed.maxPerPillar, 4);
+  });
+
+  it('resolveGroundingChunks ignores unsafe redirect targets and survives HEAD failures', async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const urlStr = String(input);
+      if (urlStr.includes('/unsafe')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'http://127.0.0.1/internal' },
+        });
+      }
+      throw new Error('timeout');
+    };
+
+    const resolved = await resolveGroundingChunks(
+      [
+        { url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/unsafe', title: 'Unsafe' },
+        { url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/fail', title: 'Fail' },
+      ],
+      { fetchImpl: mockFetch },
+    );
+    assert.equal(
+      resolved[0].resolvedUrl,
+      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/unsafe',
+    );
+    assert.equal(
+      resolved[1].resolvedUrl,
+      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/fail',
+    );
+  });
+
+  it('corroborateCandidateWithGemini drops empty grounding, same-host, same-publisher, and 404 URLs', async () => {
+    const warnings: string[] = [];
+    let emptyCalls = 0;
+    const emptyRes = await corroborateCandidateWithGemini({
+      candidate: { title: 'Test Story', feedName: 'ISRO', link: 'https://isro.gov.in/a', description: '', articleText: '' },
+      existingSources: [{ title: 'Test Story', publisher: 'ISRO', url: 'https://isro.gov.in/a' }],
+      apiKey: 'test-key',
+      fetchImpl: async () => {
+        emptyCalls++;
+        return makeJsonResponse({ candidates: [{ content: { parts: [{ text: 'No chunks.' }] } }] });
+      },
+      logger: { warn: (msg: unknown) => warnings.push(String(msg)) },
+    });
+    assert.equal(emptyCalls, 1);
+    assert.equal(emptyRes.extraSources.length, 0);
+    assert.equal(warnings.length, 1);
+
+    const filterFetch: typeof fetch = async (input, init) => {
+      const urlStr = String(input);
+      if (urlStr.includes('generativelanguage.googleapis.com')) {
+        const reqBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        if (Array.isArray(reqBody.tools)) {
+          return makeJsonResponse({
+            candidates: [
+              {
+                content: { parts: [{ text: 'Found links.' }] },
+                groundingMetadata: {
+                  groundingChunks: [
+                    { web: { uri: 'https://isro.gov.in/same-host', title: 'Same Host' } },
+                    { web: { uri: 'https://mirror.example.org/same-pub', title: 'Same Pub' } },
+                    { web: { uri: 'https://dead.example.org/404', title: 'Dead' } },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+        return makeGeminiTextResponse({
+          corroborating: [
+            { title: 'Same Host Copy', publisher: 'Other Pub', url: 'https://isro.gov.in/same-host' },
+            { title: 'Same Publisher Copy', publisher: 'isro', url: 'https://mirror.example.org/same-pub' },
+            { title: 'Dead Link', publisher: 'Dead Desk', url: 'https://dead.example.org/404' },
+          ],
+          verifiedFacts: ['A verified fact longer than ten characters.'],
+        });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const filteredRes = await corroborateCandidateWithGemini({
+      candidate: { title: 'Test Story', feedName: 'ISRO', link: 'https://isro.gov.in/a', description: '', articleText: '' },
+      existingSources: [{ title: 'Test Story', publisher: 'ISRO', url: 'https://isro.gov.in/a' }],
+      apiKey: 'test-key',
+      fetchImpl: filterFetch,
+      logger: { warn: () => {} },
+    });
+    assert.equal(filteredRes.extraSources.length, 0);
+    assert.equal(filteredRes.verifiedFacts.length, 1);
   });
 });

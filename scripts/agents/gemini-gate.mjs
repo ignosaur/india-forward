@@ -47,8 +47,12 @@ function parseArgs(argv) {
   };
 }
 
+function stripHumanReviewChecklist(rawDraft) {
+  return rawDraft.replace(/<!--[\s\S]*?HUMAN REVIEW CHECKLIST[\s\S]*?-->\s*/g, '');
+}
+
 function runDeterministicDraftAudit(rawDraft, blockedRegexes) {
-  const stripped = rawDraft.replace(/<!--[\s\S]*?HUMAN REVIEW CHECKLIST[\s\S]*?-->\s*/g, '');
+  const stripped = stripHumanReviewChecklist(rawDraft);
   const parsed = parseFrontmatter(stripped);
   if (!parsed) return ['Missing valid YAML frontmatter block.'];
 
@@ -95,6 +99,7 @@ export async function auditDraftWithGemini({
   model = DEFAULT_GEMINI_MODEL,
   fetchImpl = fetch,
 }) {
+  const cleanedDraft = stripHumanReviewChecklist(draftContent);
   const prompt = `You are an independent editorial auditor for "India Forward".
 Audit the GENERATED DRAFT against the ORIGINAL SOURCE EVIDENCE below.
 
@@ -105,12 +110,13 @@ Article text: ${(dossier?.articleText || '').slice(0, 2200)}
 Verified facts: ${(dossier?.verifiedFacts || []).join(' | ')}
 
 GENERATED DRAFT:
-${draftContent.slice(0, 4200)}
+${cleanedDraft.slice(0, 4200)}
 
 Audit Criteria (be strict):
 1. grounded: true ONLY if every concrete number, metric, date, region, and claim in the draft is supported by the original source evidence above (or marked TODO).
 2. nonPolitical: true ONLY if free from partisan politics, elections, speeches without measurable outcomes, outrage, or defamation.
 3. significanceScore: 1-10 rating of durable positive public-good impact in India (minimum passing score: ${minScore}).
+   Score 4 or below (and set accept: false) if the core recent event is a crime/poaching arrest blotter item, general evergreen explainer with no concrete recent milestone, or a speculative corporate target/sales pipeline/opportunity announcement without a completed, verifiable public-good outcome.
 4. accept: true ONLY if grounded === true AND nonPolitical === true AND significanceScore >= ${minScore}.
 
 Return ONLY valid JSON:

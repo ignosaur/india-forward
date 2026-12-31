@@ -86,6 +86,16 @@ function extractHeuristicFacts(candidate) {
 /**
  * Finds an independent corroborating source via Gemini Google Search grounding.
  * Only attaches URLs verified in groundingChunks, distinct in host+publisher, and reachable.
+ *
+ * @param {{
+ *   candidate: Record<string, any>;
+ *   existingSources: Array<{ title?: string; publisher?: string; url: string }>;
+ *   primaryTrustDomains?: string[];
+ *   apiKey: string;
+ *   model?: string;
+ *   fetchImpl?: typeof fetch;
+ *   logger?: { warn?: (...args: unknown[]) => void };
+ * }} options
  */
 export async function corroborateCandidateWithGemini({
   candidate,

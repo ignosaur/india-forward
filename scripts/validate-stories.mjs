@@ -120,18 +120,36 @@ export function validateStoryContent(raw, blockedRegexes) {
 
   const { data, body } = parsed;
 
-  for (const reqField of [
-    'title',
-    'summary',
-    'whyItMatters',
-    'category',
-    'publishedAt',
-    'region',
-    'impactMetric',
-    'impactLabel',
-  ]) {
-    if (!data[reqField] || String(data[reqField]).trim().length < 2) {
+  const fieldBounds = [
+    ['title', 12, 160],
+    ['summary', 40, 360],
+    ['whyItMatters', 40, 460],
+    ['region', 2, 80],
+    ['impactMetric', 2, 48],
+    ['impactLabel', 2, 64],
+  ];
+
+  for (const [reqField, minLen, maxLen] of fieldBounds) {
+    const val = data[reqField] ? String(data[reqField]).trim() : '';
+    if (val.length < 2) {
       errors.push(`Missing or empty required field: ${reqField}`);
+    } else if (val.length < minLen || val.length > maxLen) {
+      errors.push(`Field "${reqField}" length ${val.length} is outside schema bounds (${minLen}-${maxLen}).`);
+    }
+  }
+
+  const publishedRaw = data.publishedAt ? String(data.publishedAt).trim() : '';
+  if (publishedRaw.length < 2) {
+    errors.push('Missing or empty required field: publishedAt');
+  } else if (Number.isNaN(Date.parse(publishedRaw))) {
+    errors.push(`Invalid publishedAt date "${publishedRaw}".`);
+  }
+
+  for (const optField of ['editorialNote', 'politicsExceptionReason', 'singlePrimarySourceReason']) {
+    if (data[optField] !== undefined && String(data[optField]).trim().length > 320) {
+      errors.push(
+        `Field "${optField}" length ${String(data[optField]).trim().length} exceeds schema bound (max 320).`,
+      );
     }
   }
 
@@ -141,6 +159,16 @@ export function validateStoryContent(raw, blockedRegexes) {
 
   if (!Array.isArray(data.tags) || data.tags.length < 2) {
     errors.push('Must provide at least 2 tags.');
+  } else {
+    if (data.tags.length > 7) {
+      errors.push(`Field "tags" has ${data.tags.length} items (max 7).`);
+    }
+    for (const tag of data.tags) {
+      const len = String(tag).trim().length;
+      if (len < 2 || len > 40) {
+        errors.push(`Tag "${tag}" length ${len} is outside schema bounds (2-40).`);
+      }
+    }
   }
 
   if (!Array.isArray(data.sources) || data.sources.length < 2) {
@@ -149,7 +177,14 @@ export function validateStoryContent(raw, blockedRegexes) {
     const uniqueHosts = new Set();
     const uniquePublishers = new Set();
     for (const src of data.sources) {
-      if (!src.title || !src.publisher || !src.url || !/^https?:\/\//i.test(src.url)) {
+      if (
+        !src.title ||
+        src.title.trim().length < 3 ||
+        !src.publisher ||
+        src.publisher.trim().length < 2 ||
+        !src.url ||
+        !/^https?:\/\//i.test(src.url)
+      ) {
         errors.push(`Invalid source entry (needs title, publisher, and http/https url): ${JSON.stringify(src)}`);
       } else {
         try {
@@ -181,7 +216,7 @@ export function validateStoryContent(raw, blockedRegexes) {
 
   // Non-political editorial audit (overridable only with explicit politicsExceptionReason)
   if (!data.politicsExceptionReason) {
-    const auditText = `${data.title || ''} ${data.summary || ''} ${data.whyItMatters || ''}`;
+    const auditText = `${data.title || ''} ${data.summary || ''} ${data.whyItMatters || ''} ${body}`;
     for (const rx of blockedRegexes) {
       if (rx.test(auditText)) {
         errors.push(
@@ -219,23 +254,8 @@ export async function validateStoriesDirectory({
 }
 
 async function probeUrl(url, timeoutMs = 10000) {
-  const headers = { 'User-Agent': 'IndiaForwardBot/1.0 (+https://github.com/ignosaur/india-forward)' };
-  for (const method of ['HEAD', 'GET']) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, { method, signal: controller.signal, headers, redirect: 'follow' });
-      clearTimeout(timer);
-      if (method === 'HEAD' && (res.status === 403 || res.status === 405 || res.status === 501)) {
-        continue;
-      }
-      return { ok: res.status >= 200 && res.status < 400, status: res.status, finalUrl: res.url };
-    } catch (err) {
-      clearTimeout(timer);
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-  }
-  return { ok: false, error: 'Unreachable' };
+  const { probeUrlReachable } = await import('./agents/http-and-gemini.mjs');
+  return probeUrlReachable(url, { timeoutMs });
 }
 
 export async function checkStoryLinks(storiesDir = DEFAULT_STORIES_DIR, { concurrency = 6 } = {}) {

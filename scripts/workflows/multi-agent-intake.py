@@ -36,9 +36,8 @@ PILLAR_RESULT_SCHEMA = {
         "rssAccepted": {"type": "integer"},
         "webAccepted": {"type": "integer"},
         "returned": {"type": "integer"},
-        "notes": {"type": "string"},
     },
-    "required": ["pillar", "outputFile", "rssAccepted", "webAccepted", "returned", "notes"],
+    "required": ["pillar", "outputFile", "rssAccepted", "webAccepted", "returned"],
 }
 
 STAGE_RESULT_SCHEMA = {
@@ -60,10 +59,9 @@ async def run_intake(scope):
             f"""Research the "{pillar}" pillar for India Forward.
 
 Run:
-  node scripts/agents/research-pillar.mjs --pillar={pillar} --out=.pipeline-run/pillar-{pillar}.json {research_flags}
+  node --env-file-if-exists=.env.local scripts/agents/research-pillar.mjs --pillar={pillar} --out=.pipeline-run/pillar-{pillar}.json {research_flags}
 
 Inspect .pipeline-run/pillar-{pillar}.json after it completes. Do NOT edit src/content/stories/ or curation/drafts/.
-If you have web search tools available and a strong candidate lacks excerpts or secondary coverage, you may verify facts and note them in `notes` (do not invent URLs).
 Return the structured stats via `finish`.""",
             schema=PILLAR_RESULT_SCHEMA,
             role=f"Research: {pillar}",
@@ -79,7 +77,7 @@ Return the structured stats via `finish`.""",
         f"""You are the Editor & Corroboration Reviewer for India Forward.
 
 Run:
-  node scripts/agents/review-corroborate.mjs --in-dir=.pipeline-run --out=.pipeline-run/reviewed-dossier.json --limit={LIMIT} {review_flags}
+  node --env-file-if-exists=.env.local scripts/agents/review-corroborate.mjs --in-dir=.pipeline-run --out=.pipeline-run/reviewed-dossier.json --limit={LIMIT} {review_flags}
 
 Verify:
 1. Cross-pillar duplicates are merged with the highest trust tier promoted (primary > reporting > discovery).
@@ -97,7 +95,7 @@ Do NOT modify src/content/stories/ or curation/drafts/. Return a concise summary
         f"""You are the Template Writer Agent for India Forward.
 
 Run:
-  node scripts/agents/template-drafts.mjs --in=.pipeline-run/reviewed-dossier.json --out=.pipeline-run/templated-drafts.json {STAGE_FLAG_STR}
+  node --env-file-if-exists=.env.local scripts/agents/template-drafts.mjs --in=.pipeline-run/reviewed-dossier.json --out=.pipeline-run/templated-drafts.json {STAGE_FLAG_STR}
 
 Confirm every generated draft in curation/drafts/ follows src/content.config.ts bounds, preserves the HUMAN REVIEW CHECKLIST comment, contains zero raw HTML or unsafe link schemes, and includes no fabricated metrics.
 Never touch src/content/stories/. Return a concise summary via `finish`.""",
@@ -112,7 +110,7 @@ Never touch src/content/stories/. Return a concise summary via `finish`.""",
         f"""You are the independent Editorial Gate Auditor for India Forward.
 
 Run:
-  node scripts/agents/gemini-gate.mjs --dossier=.pipeline-run/reviewed-dossier.json --manifest=.pipeline-run/templated-drafts.json --out=.pipeline-run/gate-report.json --summary-md=.pipeline-run/gate-summary.md {STAGE_FLAG_STR}
+  node --env-file-if-exists=.env.local scripts/agents/gemini-gate.mjs --dossier=.pipeline-run/reviewed-dossier.json --manifest=.pipeline-run/templated-drafts.json --out=.pipeline-run/gate-report.json --summary-md=.pipeline-run/gate-summary.md {STAGE_FLAG_STR}
 
 Read .pipeline-run/gate-summary.md and return its full markdown summary inside `summary`.
 Stop here — do NOT run `npm run promote`, do NOT commit to main, and do NOT deploy to Cloudflare Pages. Human approval is required next.""",

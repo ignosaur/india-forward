@@ -17,6 +17,7 @@ import {
   parseRssOrAtom,
   rankCandidatesBalanced,
   screenCandidateItem,
+  slugify,
   validateAiEvaluation,
 } from '../scripts/ingest-feeds.mjs';
 import {
@@ -152,11 +153,43 @@ describe('validate-stories helpers', () => {
     const errors = validateStoryContent(political, blocked);
     assert.ok(errors.some((e) => e.includes('non-political filter')));
 
+    const politicalBody = makeStory({
+      body: `${SAMPLE_BODY} Speakers referenced a partisan election campaign later in the release.`,
+    });
+    assert.ok(
+      validateStoryContent(politicalBody, blocked).some((e) => e.includes('non-political filter')),
+    );
+
     const exempted = makeStory({
       title: 'Local election commission introduces paperless solar voting',
       politicsExceptionReason: 'Documents verified green-energy deployment milestone.',
     });
     assert.deepEqual(validateStoryContent(exempted, blocked), []);
+  });
+
+  it('enforces src/content.config.ts min/max field bounds and date validity', () => {
+    const outOfBounds = makeStory({
+      title: 'Short',
+      summary: 'Too short summary.',
+      whyItMatters: 'Too short impact.',
+      tags: '["a", "two", "three", "four", "five", "six", "seven", "eight"]',
+      publishedAt: 'not-a-date',
+      region: 'x'.repeat(81),
+      impactMetric: 'm'.repeat(49),
+      impactLabel: 'l'.repeat(65),
+      politicsExceptionReason: 'r'.repeat(321),
+    });
+    const errors = validateStoryContent(outOfBounds, blocked);
+    assert.ok(errors.some((e) => e.includes('title') && e.includes('12')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('summary') && e.includes('40')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('whyItMatters') && e.includes('40')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('tags') && e.includes('7')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('Tag') && e.includes('2')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('publishedAt')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('region') && e.includes('80')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('impactMetric') && e.includes('48')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('impactLabel') && e.includes('64')), errors.join('\n'));
+    assert.ok(errors.some((e) => e.includes('politicsExceptionReason') && e.includes('320')), errors.join('\n'));
   });
 });
 
@@ -269,6 +302,15 @@ describe('ingest-feeds helpers', () => {
     );
     assert.equal(passed.accepted, true);
     assert.equal(passed.signalHits, 4);
+  });
+
+  it('slugifies titles without leaving trailing hyphens after 64-char truncation', () => {
+    const title = 'Tata Power Targets Over 3.8 GW in Data Centre Opportunities for 2027';
+    const slug = slugify(title);
+    assert.ok(slug.length <= 64);
+    assert.ok(!slug.endsWith('-'), `Expected no trailing hyphen, got "${slug}"`);
+    assert.ok(!slug.startsWith('-'), `Expected no leading hyphen, got "${slug}"`);
+    assert.equal(slug, 'tata-power-targets-over-3-8-gw-in-data-centre-opportunities-for');
   });
 
   it('canonicalizes URLs and groups corroborating cross-feed candidates by title', () => {
